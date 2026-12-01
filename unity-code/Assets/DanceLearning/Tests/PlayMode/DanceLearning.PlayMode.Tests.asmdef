@@ -1,5 +1,5 @@
 {
     "name": "DanceLearning.PlayMode.Tests",
-    "references": ["DanceLearning.Playback", "UnityEngine.UI", "Unity.InputSystem"],
+    "references": ["DanceLearning.Playback", "UnityEngine.UI", "Unity.TextMeshPro", "Unity.InputSystem"],
     "optionalUnityReferences": ["TestAssemblies"]
 }

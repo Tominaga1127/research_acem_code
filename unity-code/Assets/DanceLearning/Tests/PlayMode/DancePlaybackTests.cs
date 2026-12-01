@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Linq;
 using NUnit.Framework;
+using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem.XR;
 using UnityEngine.EventSystems;
@@ -67,6 +68,122 @@ namespace DanceLearning.Tests
         }
 
 #if UNITY_EDITOR
+        /// <summary>実際の再生ボタンで曲を開始し、左上の数字が音源の位置・終了・再再生に追従することを確認する。</summary>
+        [UnityTest]
+        public IEnumerator BeatCountFollowsMusicAndRestarts()
+        {
+            yield return SceneManager.LoadSceneAsync("Assets/DanceLearning/Scenes/Main.unity");
+            var playback = Object.FindAnyObjectByType<DancePlayback>();
+            var musicSource = playback.GetComponent<AudioSource>();
+            var originalClip = musicSource.clip;
+            var originalTimeScale = Time.timeScale;
+            const int sampleRate = 8000;
+            var music = AudioClip.Create("Beat Count Test Music", 16 * sampleRate, 1, sampleRate, false);
+            var camera = Camera.main;
+            var playButton = GameObject.Find("Play Recording").GetComponent<Button>();
+            var viewpointButton = GameObject.Find("Switch Viewpoint").GetComponent<Button>();
+            camera.GetComponent<TrackedPoseDriver>().enabled = false;
+            yield return null;
+            Canvas.ForceUpdateCanvases();
+
+            try
+            {
+                musicSource.clip = music;
+                SetBeatSettings(playback, 120f, 7);
+                Assert.That(camera.transform.Find("Beat Count"), Is.Null);
+
+                ClickButton(playButton, camera);
+                var panel = (RectTransform)camera.transform.Find("Beat Count");
+                Assert.That(panel, Is.Not.Null);
+                var label = panel.GetComponentInChildren<TextMeshProUGUI>();
+                Assert.That(panel.GetComponent<Canvas>().renderMode, Is.EqualTo(RenderMode.WorldSpace));
+                Assert.That(label.text, Is.EqualTo("7"));
+
+                // 視点を1周切り替え、各視点でパネルの四隅が左上の範囲内に収まることを確認する。
+                var corners = new Vector3[4];
+                for (var view = 0; view < 3; view++)
+                {
+                    panel.GetWorldCorners(corners);
+                    foreach (var corner in corners)
+                    {
+                        var viewport = camera.WorldToViewportPoint(corner);
+                        Assert.That(viewport.x, Is.InRange(0f, 0.5f));
+                        Assert.That(viewport.y, Is.InRange(0.5f, 1f));
+                        Assert.That(viewport.z, Is.GreaterThan(0f));
+                    }
+                    viewpointButton.onClick.Invoke();
+                    yield return null;
+                }
+
+                // 曲内のサンプル位置を直接進め、モーションの経過時刻と独立して切り替わることを確認する。
+                musicSource.timeSamples = sampleRate * 5 / 4;
+                yield return null;
+                yield return null;
+                Assert.That(label.text, Is.EqualTo("1"));
+
+                musicSource.timeSamples = music.samples - sampleRate / 8;
+                var audioDeadline = Time.realtimeSinceStartup + 5f;
+                while (panel.gameObject.activeSelf && Time.realtimeSinceStartup < audioDeadline)
+                    yield return null;
+                Assert.That(panel.gameObject.activeSelf, Is.False);
+
+                Time.timeScale = 20f;
+                var playbackDeadline = Time.realtimeSinceStartup + 20f;
+                while (playback.IsPlaying && Time.realtimeSinceStartup < playbackDeadline)
+                    yield return null;
+                Assert.That(playback.IsPlaying, Is.False);
+                Time.timeScale = originalTimeScale;
+
+                ClickButton(playButton, camera);
+                Assert.That(panel.gameObject.activeSelf, Is.True);
+                Assert.That(label.text, Is.EqualTo("7"));
+                playback.enabled = false;
+                Assert.That(panel.gameObject.activeSelf, Is.False);
+            }
+            finally
+            {
+                Time.timeScale = originalTimeScale;
+                musicSource.Stop();
+                musicSource.clip = originalClip;
+                Object.Destroy(music);
+            }
+        }
+
+        /// <summary>BPMが未設定の場合と音源がない場合は、モーション再生中もカウントを表示しない。</summary>
+        [UnityTest]
+        public IEnumerator BeatCountRequiresBpmAndMusic()
+        {
+            yield return SceneManager.LoadSceneAsync("Assets/DanceLearning/Scenes/Main.unity");
+            var playback = Object.FindAnyObjectByType<DancePlayback>();
+            var musicSource = playback.GetComponent<AudioSource>();
+            var camera = Camera.main;
+
+            SetBeatSettings(playback, 0f, 1);
+            playback.PlayFromStart();
+            yield return null;
+            Assert.That(playback.IsPlaying, Is.True);
+            Assert.That(musicSource.isPlaying, Is.True);
+            Assert.That(camera.transform.Find("Beat Count"), Is.Null);
+
+            playback.enabled = false;
+            SetBeatSettings(playback, 120f, 1);
+            musicSource.clip = null;
+            playback.enabled = true;
+            playback.PlayFromStart();
+            yield return null;
+            Assert.That(playback.IsPlaying, Is.True);
+            Assert.That(camera.transform.Find("Beat Count"), Is.Null);
+        }
+
+        /// <summary>Audio SourceのInspectorと同じシリアライズ項目にテスト用の拍設定を書き込む。</summary>
+        private static void SetBeatSettings(DancePlayback playback, float bpm, int startCount)
+        {
+            using var settings = new SerializedObject(playback);
+            settings.FindProperty("bpm").floatValue = bpm;
+            settings.FindProperty("startCount").intValue = startCount;
+            settings.ApplyModifiedPropertiesWithoutUndo();
+        }
+
         /// <summary>変更済みの形状から鏡面を作り、奥行きの中央と床材切り替えを確認する。</summary>
         [UnityTest]
         public IEnumerator ResizedStudioCentersMirrorAndPreservesCheckerFloor()

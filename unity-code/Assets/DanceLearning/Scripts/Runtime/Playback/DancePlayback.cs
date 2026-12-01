@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using TMPro;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Serialization;
@@ -8,10 +10,12 @@ using UnityEngine.XR;
 using UnityEngine.Rendering.Universal;
 #endif
 
+[assembly: InternalsVisibleTo("DanceLearning.EditMode.Tests")]
+
 namespace DanceLearning
 {
     /// <summary>
-    /// 共通の時刻で各アバターの収録と鏡像を再生し、楽曲・XR視点・床面操作を管理する。
+    /// 各アバターの収録と鏡像を再生し、楽曲・カウント表示・XR視点・床面操作を管理する。
     /// </summary>
     [DefaultExecutionOrder(100)]
     public sealed class DancePlayback : MonoBehaviour
@@ -19,6 +23,7 @@ namespace DanceLearning
         private const float ThirdPersonAimBelowHead = 0.75f;
         public const string CheckerFloorLabel = "Checker  (X)";
         private const string OakFloorLabel = "Oak  (X)";
+        private const int CountLength = 8;
 
         [SerializeField, Tooltip("Dance Playback 直下に配置した各アバターと、その収録クリップ")]
         private AvatarRecording[] recordings = System.Array.Empty<AvatarRecording>();
@@ -37,6 +42,10 @@ namespace DanceLearning
         [SerializeField, Min(0)] private float thirdPersonHeight = 0.25f;
         [SerializeField, Tooltip("鏡面の基準となる Dance Studio のルート")] private Transform studio;
         [SerializeField] private Material mirrorMarkerMaterial;
+        [SerializeField, HideInInspector, Min(0f), Tooltip("一定テンポのBPM。0は未設定。")]
+        private float bpm;
+        [SerializeField, HideInInspector, Range(1, CountLength), Tooltip("曲の先頭に表示するカウント。")]
+        private int startCount = 1;
 
         private enum Viewpoint { FirstPerson, ThirdPerson, Mirror }
 
@@ -98,6 +107,9 @@ namespace DanceLearning
         private float elapsed;
         private float duration = -1;
         private AudioSource musicSource;
+        private RectTransform beatCountPanel;
+        private TextMeshProUGUI beatCountLabel;
+        private int displayedCount;
         private bool primaryButtonWasPressed;
         private bool secondaryButtonWasPressed;
         private bool floorButtonWasPressed;
@@ -177,6 +189,7 @@ namespace DanceLearning
                 musicSource.Play();
             IsPlaying = true;
             playButton.gameObject.SetActive(false);
+            UpdateBeatCount();
         }
 
         /// <summary>再生時刻を保ったまま視点を切り替え、ボタンに現在の視点を表示する。</summary>
@@ -251,7 +264,90 @@ namespace DanceLearning
                 }
             }
 
+            UpdateBeatCount();
             FollowAvatar();
+        }
+
+        /// <summary>曲の先頭を起点に、経過した拍数を開始カウントから1〜8に折り返す。</summary>
+        internal static int GetBeatCount(double songSeconds, float bpm, int startCount)
+        {
+            var elapsedBeats = (int)(System.Math.Floor(songSeconds * bpm / 60d) % CountLength);
+            return (elapsedBeats + Mathf.Clamp(startCount, 1, CountLength) - 1) % CountLength + 1;
+        }
+
+        /// <summary>楽曲のサンプル位置から表示を更新し、音源が止まったら隠す。</summary>
+        private void UpdateBeatCount()
+        {
+            var clip = musicSource != null ? musicSource.clip : null;
+            if (!IsPlaying || bpm <= 0f || float.IsNaN(bpm) || float.IsInfinity(bpm) ||
+                clip == null || !musicSource.isPlaying)
+            {
+                HideBeatCount();
+                return;
+            }
+
+            // 有効な設定で初めて再生したときに、現在のXRカメラへ表示を追加する。
+            if (beatCountPanel == null)
+                CreateBeatCountPanel();
+
+            var songSeconds = (double)musicSource.timeSamples / clip.frequency;
+            var count = GetBeatCount(songSeconds, bpm, startCount);
+            // 同じ拍の間は文字の更新を省き、画面サイズに合わせてパネルの位置を更新する。
+            if (count != displayedCount)
+            {
+                beatCountLabel.text = count.ToString();
+                displayedCount = count;
+            }
+
+            beatCountPanel.position = viewCamera.ViewportToWorldPoint(new Vector3(0.17f, 0.83f, 0.6f));
+            if (!beatCountPanel.gameObject.activeSelf)
+                beatCountPanel.gameObject.SetActive(true);
+        }
+
+        /// <summary>XRカメラの子に、背景と数字だけを持つワールド空間Canvasを作る。</summary>
+        private void CreateBeatCountPanel()
+        {
+            var panel = new GameObject("Beat Count", typeof(RectTransform), typeof(Canvas));
+            beatCountPanel = panel.GetComponent<RectTransform>();
+            beatCountPanel.SetParent(viewCamera.transform, false);
+            beatCountPanel.sizeDelta = new Vector2(96f, 96f);
+            beatCountPanel.localScale = Vector3.one * 0.00065f;
+
+            var canvas = panel.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            canvas.worldCamera = viewCamera;
+
+            var background = new GameObject("Background", typeof(RectTransform), typeof(Image));
+            StretchToPanel(background.GetComponent<RectTransform>());
+            var image = background.GetComponent<Image>();
+            image.color = new Color(0.07f, 0.18f, 0.23f, 1f);
+            image.raycastTarget = false;
+
+            var label = new GameObject("Count", typeof(RectTransform), typeof(TextMeshProUGUI));
+            StretchToPanel(label.GetComponent<RectTransform>());
+            beatCountLabel = label.GetComponent<TextMeshProUGUI>();
+            beatCountLabel.font = TMP_Settings.defaultFontAsset;
+            beatCountLabel.fontSize = 64;
+            beatCountLabel.alignment = TextAlignmentOptions.Center;
+            beatCountLabel.color = Color.white;
+            beatCountLabel.raycastTarget = false;
+        }
+
+        /// <summary>表示要素の四辺をカウントパネルに揃える。</summary>
+        private void StretchToPanel(RectTransform rect)
+        {
+            rect.SetParent(beatCountPanel, false);
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+        }
+
+        /// <summary>生成済みのパネルを次回の再生に備えて隠す。</summary>
+        private void HideBeatCount()
+        {
+            if (beatCountPanel != null && beatCountPanel.gameObject.activeSelf)
+                beatCountPanel.gameObject.SetActive(false);
         }
 
         /// <summary>設定済みの各組に同じ再生時刻を渡す。</summary>
@@ -489,11 +585,19 @@ namespace DanceLearning
                 cameraData.allowXRRendering = xrRenderingEnabled;
 #endif
             IsPlaying = false;
+            HideBeatCount();
             if (mirrorPlane != null)
             {
                 mirrorPlane.gameObject.SetActive(false);
                 UpdateSourceVisibility();
             }
+        }
+
+        /// <summary>XRカメラに追加した表示を、再生コンポーネントの破棄時に取り除く。</summary>
+        private void OnDestroy()
+        {
+            if (beatCountPanel != null)
+                Destroy(beatCountPanel.gameObject);
         }
     }
 }
