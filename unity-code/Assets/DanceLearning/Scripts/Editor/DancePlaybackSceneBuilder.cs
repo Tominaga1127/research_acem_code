@@ -12,12 +12,13 @@ using Unity.XR.CoreUtils;
 
 namespace DanceLearning.Editor
 {
-    /// <summary>Mainにアバタープレハブを配置し、収録クリップと再生・視点・床面操作のUIを接続する。</summary>
+    /// <summary>Mainに共通の音源と最初のアバター・収録の組を配置し、操作UIを接続する。</summary>
     public static class DancePlaybackSceneBuilder
     {
         private const string ScenePath = "Assets/DanceLearning/Scenes/Main.unity";
         private const string AvatarPath = "Assets/DanceLearning/Prefabs/Avatars/Mocopi Avatar.prefab";
-        private const string RecordingPath = "Assets/DanceLearning/Animations/MCPM_20261117_140210_refined.fbx";
+        private const string RecordingPath = "Assets/DanceLearning/Animations/MCPM_20261124_134702.fbx";
+        private const string MusicPath = "Assets/DanceLearning/Audio/MCPM_20261124_134702.wav";
         private const string MirrorMarkerMaterialPath = "Assets/DanceLearning/Materials/Studio/Dark Oak Trim.mat";
         private const string OakFloorMaterialPath = "Assets/DanceLearning/Materials/Studio/Oak Floor.mat";
         private const string SessionName = "Dance Playback";
@@ -42,6 +43,9 @@ namespace DanceLearning.Editor
                 throw new InvalidOperationException("The default avatar prefab is missing.");
             var clip = AssetDatabase.LoadAllAssetsAtPath(RecordingPath).OfType<AnimationClip>()
                 .Single(item => !item.name.StartsWith("__preview__", StringComparison.Ordinal));
+            var music = AssetDatabase.LoadAssetAtPath<AudioClip>(MusicPath);
+            if (music == null)
+                throw new InvalidOperationException("The default audio clip is missing.");
             var origin = GameObject.Find("XR Origin (VR)").GetComponent<XROrigin>();
             var camera = origin.Camera;
             var studio = GameObject.Find("Dance Studio");
@@ -58,6 +62,11 @@ namespace DanceLearning.Editor
             camera.transform.localPosition = Vector3.zero;
 
             var session = new GameObject(SessionName);
+            // 楽曲はアバターをまとめる親で再生し、再生ボタンが押されるまで待つ。
+            var musicSource = session.AddComponent<AudioSource>();
+            musicSource.clip = music;
+            musicSource.playOnAwake = false;
+            musicSource.spatialBlend = 0;
             var avatar = (GameObject)PrefabUtility.InstantiatePrefab(model, session.transform);
 
             // 視点の基準はアバター側で設定した Eyes を使用する。
@@ -74,8 +83,12 @@ namespace DanceLearning.Editor
             UnityEventTools.AddPersistentListener(playButton.onClick, playback.PlayFromStart);
             UnityEventTools.AddPersistentListener(viewpointButton.onClick, playback.ToggleViewpoint);
             var serialized = new SerializedObject(playback);
-            serialized.FindProperty("avatar").objectReferenceValue = avatar;
-            serialized.FindProperty("clip").objectReferenceValue = clip;
+            // 新規シーンも、アバターとクリップを組にして再生一覧へ登録する。
+            var recordings = serialized.FindProperty("recordings");
+            recordings.arraySize = 1;
+            var recording = recordings.GetArrayElementAtIndex(0);
+            recording.FindPropertyRelative("avatar").objectReferenceValue = avatar;
+            recording.FindPropertyRelative("clip").objectReferenceValue = clip;
             serialized.FindProperty("eyes").objectReferenceValue = eyes;
             serialized.FindProperty("xrOrigin").objectReferenceValue = origin.transform;
             serialized.FindProperty("viewCamera").objectReferenceValue = camera;

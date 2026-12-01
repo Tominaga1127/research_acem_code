@@ -7,12 +7,174 @@ using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
+#if UNITY_EDITOR
+using UnityEditor;
+#endif
 
 namespace DanceLearning.Tests
 {
-    /// <summary>Mainの再生操作、鏡像、三つの視点、床面切り替えを確認する。</summary>
+    /// <summary>単体・複数アバターのモーションと楽曲、鏡像、視点と床面の切り替えを確認する。</summary>
     public sealed class DancePlaybackTests
     {
+        /// <summary>アバターの親の音源が再生入力で始まり、モーションの終了で止まることを確認する。</summary>
+        [UnityTest]
+        public IEnumerator PlayRecordingControlsSharedMusic()
+        {
+            yield return SceneManager.LoadSceneAsync("Assets/DanceLearning/Scenes/Main.unity");
+            var playback = Object.FindAnyObjectByType<DancePlayback>();
+            var avatar = playback.transform.Find("Mocopi Avatar");
+            var musicSource = avatar.parent.GetComponent<AudioSource>();
+            Assert.That(musicSource, Is.Not.Null);
+            var recordingMusic = musicSource.clip;
+            Assert.That(recordingMusic, Is.Not.Null);
+            Assert.That(recordingMusic.name, Is.EqualTo("MCPM_20261124_134702"));
+            Assert.That(musicSource.playOnAwake, Is.False);
+            Assert.That(musicSource.loop, Is.False);
+            Assert.That(musicSource.spatialBlend, Is.Zero);
+            Assert.That(musicSource.isPlaying, Is.False);
+
+            // 終了前に音源が自然に止まらないよう、テストでは長い無音クリップを使用する。
+            var music = AudioClip.Create("Test Music", 120 * 8000, 1, 8000, false);
+            var originalTimeScale = Time.timeScale;
+            var playButton = GameObject.Find("Play Recording").GetComponent<Button>();
+            try
+            {
+                musicSource.clip = music;
+                playButton.onClick.Invoke();
+                Assert.That(playback.IsPlaying, Is.True);
+                Assert.That(musicSource.isPlaying, Is.True);
+
+                Time.timeScale = 10;
+                var deadline = Time.realtimeSinceStartup + 20;
+                while (playback.IsPlaying && Time.realtimeSinceStartup < deadline)
+                    yield return null;
+
+                Assert.That(playback.IsPlaying, Is.False);
+                Assert.That(musicSource.isPlaying, Is.False);
+                playButton.onClick.Invoke();
+                Assert.That(musicSource.isPlaying, Is.True);
+                playback.enabled = false;
+                Assert.That(musicSource.isPlaying, Is.False);
+            }
+            finally
+            {
+                Time.timeScale = originalTimeScale;
+                musicSource.Stop();
+                musicSource.clip = recordingMusic;
+                Object.Destroy(music);
+            }
+        }
+
+#if UNITY_EDITOR
+        /// <summary>テスト用の2体が同じ時刻で動き、最後の1体が止まるまで楽曲が続くことを確認する。</summary>
+        [UnityTest]
+        public IEnumerator SharedPlaybackSamplesEachAvatarAndMirrorUntilLongestClipEnds()
+        {
+            yield return SceneManager.LoadSceneAsync("Assets/DanceLearning/Scenes/Main.unity");
+            var original = Object.FindAnyObjectByType<DancePlayback>();
+            original.enabled = false;
+            var session = new GameObject("Test Dance Playback");
+            session.SetActive(false);
+            var shortClip = CreateLinearClip(0.5f, 1);
+            var longClip = CreateLinearClip(1.5f, 6);
+            var originalCaptureDeltaTime = Time.captureDeltaTime;
+            try
+            {
+                // Mainの操作とスタジオを使い、シーンには保存しない2組の設定で新しい再生を開始する。
+                var shortAvatar = CreateTestAvatar(session.transform, 0, out var eyes);
+                var longAvatar = CreateTestAvatar(session.transform, 1, out _);
+                var musicSource = session.AddComponent<AudioSource>();
+                musicSource.playOnAwake = false;
+                musicSource.clip = original.GetComponent<AudioSource>().clip;
+                var playback = session.AddComponent<DancePlayback>();
+                EditorUtility.CopySerialized(original, playback);
+                var settings = new SerializedObject(playback);
+                settings.FindProperty("eyes").objectReferenceValue = eyes;
+                var recordings = settings.FindProperty("recordings");
+                recordings.arraySize = 2;
+                SetRecording(recordings.GetArrayElementAtIndex(0), shortAvatar, shortClip);
+                SetRecording(recordings.GetArrayElementAtIndex(1), longAvatar, longClip);
+                settings.ApplyModifiedPropertiesWithoutUndo();
+                playback.enabled = true;
+                session.SetActive(true);
+
+                var mirrorSpace = session.transform.Find("Mirror Plane/Reflection Space/Reflected Playback Space");
+                Assert.That(mirrorSpace.childCount, Is.EqualTo(2));
+                playback.ToggleViewpoint();
+                playback.ToggleViewpoint();
+                Assert.That(shortAvatar.GetComponent<MeshRenderer>().forceRenderingOff, Is.True);
+                Assert.That(longAvatar.GetComponent<MeshRenderer>().forceRenderingOff, Is.True);
+
+                Time.captureDeltaTime = 0.125f;
+                playback.PlayFromStart();
+                Assert.That(musicSource.isPlaying, Is.True);
+                // 各フレームで長いクリップの位置から時刻を読み、短いクリップと両方の鏡像を照合する。
+                var heldFinalPoseDuringPlayback = false;
+                for (var frame = 0; frame < 20 && playback.IsPlaying; frame++)
+                {
+                    yield return null;
+                    var longPosition = longAvatar.transform.localPosition.x;
+                    var shortPosition = shortAvatar.transform.localPosition.x;
+                    Assert.That(shortPosition, Is.EqualTo(Mathf.Min(longPosition / 2, 1)).Within(0.001f));
+                    Assert.That(mirrorSpace.GetChild(0).localPosition.x, Is.EqualTo(shortPosition).Within(0.001f));
+                    Assert.That(mirrorSpace.GetChild(1).localPosition.x, Is.EqualTo(longPosition).Within(0.001f));
+                    if (longPosition > 2 && playback.IsPlaying)
+                    {
+                        Assert.That(musicSource.isPlaying, Is.True);
+                        heldFinalPoseDuringPlayback = true;
+                    }
+                }
+
+                Assert.That(heldFinalPoseDuringPlayback, Is.True);
+                Assert.That(playback.IsPlaying, Is.False);
+                Assert.That(musicSource.isPlaying, Is.False);
+                Assert.That(longAvatar.transform.localPosition.x, Is.EqualTo(6).Within(0.001f));
+                playback.ToggleViewpoint();
+                Assert.That(shortAvatar.GetComponent<MeshRenderer>().forceRenderingOff, Is.False);
+                Assert.That(longAvatar.GetComponent<MeshRenderer>().forceRenderingOff, Is.False);
+                playback.PlayFromStart();
+                Assert.That(shortAvatar.transform.localPosition.x, Is.Zero);
+                Assert.That(longAvatar.transform.localPosition.x, Is.Zero);
+            }
+            finally
+            {
+                Time.captureDeltaTime = originalCaptureDeltaTime;
+                Object.Destroy(session);
+                Object.Destroy(shortClip);
+                Object.Destroy(longClip);
+            }
+        }
+
+        /// <summary>共通時刻から位置を求められる、テスト用の直線移動を作る。</summary>
+        private static AnimationClip CreateLinearClip(float duration, float endPosition)
+        {
+            var clip = new AnimationClip { legacy = true, wrapMode = WrapMode.ClampForever };
+            clip.SetCurve("", typeof(Transform), "localPosition.x", AnimationCurve.Linear(0, 0, duration, endPosition));
+            return clip;
+        }
+
+        /// <summary>テスト用アバターを別々の立ち位置に置き、視点確認用の頭と目を用意する。</summary>
+        private static GameObject CreateTestAvatar(Transform parent, float depth, out Transform eyes)
+        {
+            var avatar = new GameObject("Test Avatar", typeof(MeshRenderer));
+            avatar.transform.SetParent(parent, false);
+            avatar.transform.localPosition = new Vector3(0, 0, depth);
+            var head = new GameObject("Head").transform;
+            head.SetParent(avatar.transform, false);
+            head.localPosition = Vector3.up * 1.6f;
+            eyes = new GameObject("Eyes").transform;
+            eyes.SetParent(head, false);
+            return avatar;
+        }
+
+        /// <summary>Inspectorと同じシリアライズ項目にアバターとクリップを登録する。</summary>
+        private static void SetRecording(SerializedProperty recording, GameObject avatar, AnimationClip clip)
+        {
+            recording.FindPropertyRelative("avatar").objectReferenceValue = avatar;
+            recording.FindPropertyRelative("clip").objectReferenceValue = clip;
+        }
+#endif
+
         /// <summary>操作パネルの中心が右上にあり、全ボタンがカメラの描画範囲に収まることを確認する。</summary>
         [UnityTest]
         public IEnumerator MainShowsPlaybackControlsInUpperRight()

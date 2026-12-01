@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.Serialization;
 using UnityEngine.UI;
 using UnityEngine.XR;
 #if UNITY_EDITOR
@@ -8,7 +9,7 @@ using UnityEngine.Rendering.Universal;
 namespace DanceLearning
 {
     /// <summary>
-    /// 収録と鏡像の再生、XR視点の切り替え、スタジオの床面操作を扱う。
+    /// 共通の時刻で各アバターの収録と鏡像を再生し、楽曲・XR視点・床面操作を管理する。
     /// </summary>
     [DefaultExecutionOrder(100)]
     public sealed class DancePlayback : MonoBehaviour
@@ -17,9 +18,11 @@ namespace DanceLearning
         public const string CheckerFloorLabel = "Checker  (X)";
         private const string OakFloorLabel = "Oak  (X)";
 
-        [SerializeField, Tooltip("Animator を持つ配置済みアバターのルート")] private GameObject avatar;
-        [SerializeField, Tooltip("アバターのボーン階層に対応する AnimationClip")] private AnimationClip clip;
-        [SerializeField] private Transform eyes;
+        [SerializeField, Tooltip("Dance Playback 直下に配置した各アバターと、その収録クリップ")]
+        private AvatarRecording[] recordings = System.Array.Empty<AvatarRecording>();
+        [SerializeField, HideInInspector, FormerlySerializedAs("avatar")] private GameObject legacyAvatar;
+        [SerializeField, HideInInspector, FormerlySerializedAs("clip")] private AnimationClip legacyClip;
+        [SerializeField, Tooltip("視点が追従する基準アバターの Eyes")] private Transform eyes;
         [SerializeField] private Transform xrOrigin;
         [SerializeField] private Camera viewCamera;
         [SerializeField] private Button playButton;
@@ -35,7 +38,61 @@ namespace DanceLearning
 
         private enum Viewpoint { FirstPerson, ThirdPerson, Mirror }
 
+        /// <summary>1体分の再生先とクリップ、および鏡像の表示状態を保持する。</summary>
+        [System.Serializable]
+        private sealed class AvatarRecording
+        {
+            [SerializeField] private GameObject avatar;
+            [SerializeField] private AnimationClip clip;
+
+            private GameObject reflectedAvatar;
+            private Renderer[] renderers;
+            private bool[] renderingWasOff;
+
+            public bool IsConfigured => avatar != null && clip != null;
+            public float Duration => clip.length;
+
+            public AvatarRecording(GameObject avatar, AnimationClip clip)
+            {
+                this.avatar = avatar;
+                this.clip = clip;
+            }
+
+            /// <summary>指定時刻の姿勢を本体と鏡像に適用し、クリップ終了後は最後の姿勢を保つ。</summary>
+            public void ApplyPose(float time)
+            {
+                var sampleTime = Mathf.Min(time, Duration);
+                clip.SampleAnimation(avatar, sampleTime);
+                if (reflectedAvatar != null)
+                    clip.SampleAnimation(reflectedAvatar, sampleTime);
+            }
+
+            /// <summary>鏡像を作り、本体の各パーツの表示設定を保存する。</summary>
+            public void CreateReflection(Transform playbackSpace)
+            {
+                reflectedAvatar = Object.Instantiate(avatar, playbackSpace, false);
+                reflectedAvatar.name = "Reflected Avatar";
+                clip.SampleAnimation(reflectedAvatar, 0);
+                renderers = avatar.GetComponentsInChildren<Renderer>(true);
+                renderingWasOff = new bool[renderers.Length];
+                for (var index = 0; index < renderers.Length; index++)
+                    renderingWasOff[index] = renderers[index].forceRenderingOff;
+            }
+
+            /// <summary>鏡視点で本体を隠し、他の視点に戻すと各パーツの初期設定を復元する。</summary>
+            public void UpdateSourceVisibility(bool hideSource)
+            {
+                for (var index = 0; index < renderers.Length; index++)
+                {
+                    if (renderers[index] != null)
+                        renderers[index].forceRenderingOff = hideSource || renderingWasOff[index];
+                }
+            }
+        }
+
         private float elapsed;
+        private float duration = -1;
+        private AudioSource musicSource;
         private bool primaryButtonWasPressed;
         private bool secondaryButtonWasPressed;
         private bool floorButtonWasPressed;
@@ -44,9 +101,6 @@ namespace DanceLearning
         private Viewpoint viewpoint;
         private Vector3 thirdPersonHeading;
         private Transform mirrorPlane;
-        private GameObject reflectedAvatar;
-        private Renderer[] sourceRenderers;
-        private bool[] sourceRenderingWasOff;
         private float mirrorCameraDepth;
 #if UNITY_EDITOR
         private UniversalAdditionalCameraData cameraData;
@@ -55,11 +109,23 @@ namespace DanceLearning
 
         public bool IsPlaying { get; private set; }
 
-        /// <summary>スタジオの床と、起動時に割り当てられている市松模様を取得する。</summary>
+        /// <summary>共通の音源と初期床材を取得し、最長クリップから全体の再生時間を決める。</summary>
         private void Awake()
         {
+            musicSource = GetComponent<AudioSource>();
             floorRenderer = studio.Find("Floor").GetComponent<MeshRenderer>();
             checkerFloorMaterial = floorRenderer.sharedMaterial;
+
+            // 旧形式のシーンでは、保存済みの1組を新しい配列として扱う。
+            if (recordings.Length == 0 && legacyAvatar != null && legacyClip != null)
+                recordings = new[] { new AvatarRecording(legacyAvatar, legacyClip) };
+
+            // Inspectorで追加途中の組を除き、すべての収録が終了する時刻を求める。
+            foreach (var recording in recordings)
+            {
+                if (recording?.IsConfigured == true)
+                    duration = Mathf.Max(duration, recording.Duration);
+            }
         }
 
         /// <summary>開始姿勢を適用し、ボタン入力を待つ。</summary>
@@ -83,15 +149,18 @@ namespace DanceLearning
             FollowAvatar();
         }
 
-        /// <summary>再生ボタンから呼び出し、クリップを先頭から1回再生する。</summary>
+        /// <summary>再生ボタンから呼び出し、モーションと楽曲を先頭から1回再生する。</summary>
         public void PlayFromStart()
         {
             // 再生中や無効化中の入力では、再生位置を変えない。
-            if (IsPlaying || !isActiveAndEnabled)
+            if (IsPlaying || !isActiveAndEnabled || duration < 0)
                 return;
 
             elapsed = 0;
             ApplyPose(elapsed);
+            // 楽曲未設定のシーンでも、モーションは再生する。
+            if (musicSource != null && musicSource.isActiveAndEnabled && musicSource.clip != null)
+                musicSource.Play();
             IsPlaying = true;
             playButton.gameObject.SetActive(false);
         }
@@ -148,16 +217,18 @@ namespace DanceLearning
             wasPressed = pressed;
         }
 
-        /// <summary>再生中は記録時刻を進め、そのフレームのアバターにカメラを追従させる。</summary>
+        /// <summary>共通の時刻で各アバターを更新し、基準アバターにカメラを追従させる。</summary>
         private void LateUpdate()
         {
             if (IsPlaying)
             {
-                elapsed = Mathf.Min(elapsed + Time.deltaTime, clip.length);
+                elapsed = Mathf.Min(elapsed + Time.deltaTime, duration);
                 ApplyPose(elapsed);
-                // 最後の姿勢で止まり、次の再生を受け付ける。
-                if (elapsed >= clip.length)
+                // 最長のクリップが終わった時点で楽曲も止め、次の再生を受け付ける。
+                if (elapsed >= duration)
                 {
+                    if (musicSource != null)
+                        musicSource.Stop();
                     IsPlaying = false;
                     playButton.gameObject.SetActive(true);
                 }
@@ -166,12 +237,14 @@ namespace DanceLearning
             FollowAvatar();
         }
 
-        /// <summary>指定時刻の姿勢だけを評価し、自動再生やループを避ける。</summary>
+        /// <summary>設定済みの各組に同じ再生時刻を渡す。</summary>
         private void ApplyPose(float time)
         {
-            clip.SampleAnimation(avatar, time);
-            if (reflectedAvatar != null)
-                clip.SampleAnimation(reflectedAvatar, time);
+            foreach (var recording in recordings)
+            {
+                if (recording?.IsConfigured == true)
+                    recording.ApplyPose(time);
+            }
         }
 
         /// <summary>スタジオ中央に鏡面を固定し、鏡像と床から天井までの枠を配置する。</summary>
@@ -194,15 +267,12 @@ namespace DanceLearning
             playbackSpace.SetParent(reflection, false);
             playbackSpace.localPosition = mirrorPlane.InverseTransformPoint(transform.position);
             playbackSpace.localRotation = Quaternion.Inverse(mirrorRotation) * transform.rotation;
-            reflectedAvatar = Instantiate(avatar, playbackSpace, false);
-            reflectedAvatar.name = "Reflected Avatar";
-            clip.SampleAnimation(reflectedAvatar, 0);
-
-            // 元のアバターの各パーツの表示状態を保存し、視点を切り替えたときに復元できるようにする。
-            sourceRenderers = avatar.GetComponentsInChildren<Renderer>(true);
-            sourceRenderingWasOff = new bool[sourceRenderers.Length];
-            for (var index = 0; index < sourceRenderers.Length; index++)
-                sourceRenderingWasOff[index] = sourceRenderers[index].forceRenderingOff;
+            // 各アバターのローカル座標を共通の反射空間にコピーする。
+            foreach (var recording in recordings)
+            {
+                if (recording?.IsConfigured == true)
+                    recording.CreateReflection(playbackSpace);
+            }
 
             var leftWall = studio.Find("Walls/Left Wall").GetComponent<BoxCollider>();
             var rightWall = studio.Find("Walls/Right Wall").GetComponent<BoxCollider>();
@@ -255,10 +325,10 @@ namespace DanceLearning
         private void UpdateSourceVisibility()
         {
             var hideSource = isActiveAndEnabled && viewpoint == Viewpoint.Mirror;
-            for (var index = 0; index < sourceRenderers.Length; index++)
+            foreach (var recording in recordings)
             {
-                if (sourceRenderers[index] != null)
-                    sourceRenderers[index].forceRenderingOff = hideSource || sourceRenderingWasOff[index];
+                if (recording?.IsConfigured == true)
+                    recording.UpdateSourceVisibility(hideSource);
             }
         }
 
@@ -316,10 +386,12 @@ namespace DanceLearning
             xrOrigin.position += targetPosition - viewCamera.transform.position;
         }
 
-        /// <summary>コンポーネントを無効化したときに再生を終了する。</summary>
+        /// <summary>コンポーネントを無効化したときにモーションと楽曲の再生を終了する。</summary>
         private void OnDisable()
         {
             Application.onBeforeRender -= AlignBeforeRender;
+            if (musicSource != null)
+                musicSource.Stop();
 #if UNITY_EDITOR
             if (cameraData != null)
                 cameraData.allowXRRendering = xrRenderingEnabled;

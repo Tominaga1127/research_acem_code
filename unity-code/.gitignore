@@ -166,3 +166,7 @@ crashlytics-build.properties
 # Exclude animation data
 *.fbx
 *.fbx.meta
+
+# Exclude audio data
+*.wav
+*.wav.meta

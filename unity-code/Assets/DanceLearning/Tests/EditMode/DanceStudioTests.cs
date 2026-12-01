@@ -12,7 +12,7 @@ namespace DanceLearning.Tests
     /// </summary>
     public class DanceStudioTests
     {
-        /// <summary>Mainのアバターが独立したプレハブであり、収録クリップを適用できることを確認する。</summary>
+        /// <summary>Mainに共通音源と1組の再生設定があり、アバターにクリップを適用できることを確認する。</summary>
         [Test]
         public void MainUsesIndependentAvatarPrefabWithCompatibleRecording()
         {
@@ -21,10 +21,15 @@ namespace DanceLearning.Tests
             var session = GameObject.Find("Dance Playback");
             Assert.That(session, Is.Not.Null);
             var playback = new SerializedObject(session.GetComponent("DancePlayback"));
-            var avatar = (GameObject)playback.FindProperty("avatar").objectReferenceValue;
-            var clip = (AnimationClip)playback.FindProperty("clip").objectReferenceValue;
+            var recordings = playback.FindProperty("recordings");
+            Assert.That(recordings.arraySize, Is.EqualTo(1));
+            var recording = recordings.GetArrayElementAtIndex(0);
+            var avatar = (GameObject)recording.FindPropertyRelative("avatar").objectReferenceValue;
+            var clip = (AnimationClip)recording.FindPropertyRelative("clip").objectReferenceValue;
             var eyes = (Transform)playback.FindProperty("eyes").objectReferenceValue;
 
+            Assert.That(session.GetComponentsInChildren<AudioSource>(true), Has.Length.EqualTo(1));
+            Assert.That(session.GetComponent<AudioSource>().clip, Is.Not.Null);
             Assert.That(PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(avatar), Is.EqualTo(AvatarPath));
             Assert.That(AssetDatabase.GetDependencies(AvatarPath).Any(path => path.EndsWith(".fbx")), Is.False);
             Assert.That(eyes.IsChildOf(avatar.transform), Is.True);
