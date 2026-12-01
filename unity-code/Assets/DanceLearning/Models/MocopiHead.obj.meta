@@ -1,0 +1,18 @@
+fileFormatVersion: 2
+guid: fb553f6cda824fb9820d6fe3d042e6c3
+# メートル単位の形状をそのまま読み込み、頂点の法線を計算する。
+ModelImporter:
+  serializedVersion: 24501
+  internalIDToNameTable: []
+  externalObjects: {}
+  materials:
+    materialImportMode: 0
+  meshes:
+    globalScale: 1
+    fileIdsGeneration: 2
+  tangentSpace:
+    normalSmoothAngle: 60
+    normalImportMode: 1
+    tangentImportMode: 2
+    normalCalculationMode: 4
+  importAnimation: 0

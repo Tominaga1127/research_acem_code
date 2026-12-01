@@ -25,14 +25,18 @@ namespace DanceLearning.Tests.EditMode
             Assert.That(playback.transform.Find("Mirror Plane"), Is.Null);
         }
 
-        /// <summary>元のアバターが映らない構図で、鏡像がSceneビューのカメラだけに映ることを確認する。</summary>
+        /// <summary>頭部モデルの鏡像が編集時のSceneビューだけに描画されることを確認する。</summary>
         [Test]
         public void ReflectionDrawsOnlyForSceneViewCamera()
         {
             var playback = OpenMain();
             Assert.That(playback.TryGetMirrorPreview(out var reflection, out _), Is.True);
             var avatar = playback.GetMirrorPreviewAvatars().Single();
-            var probe = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var headModel = avatar.GetComponentsInChildren<MeshFilter>().Single(filter => filter.name == "Head Model");
+            Assert.That(headModel.sharedMesh, Is.Not.Null);
+            var renderer = headModel.GetComponent<MeshRenderer>();
+            var originalMaterial = renderer.sharedMaterial;
+            var originalLayer = headModel.gameObject.layer;
             var material = new Material(Shader.Find("Universal Render Pipeline/Unlit"));
             var cameraObject = new GameObject("Mirror Test Camera");
             var target = new RenderTexture(32, 32, 24);
@@ -40,23 +44,24 @@ namespace DanceLearning.Tests.EditMode
             var previousTarget = RenderTexture.active;
             try
             {
-                // 検証用の立方体だけをカメラの描画レイヤーに置き、カメラは鏡面側から鏡像を見る。
-                probe.layer = 31;
-                probe.transform.SetParent(avatar.transform);
-                var studio = GameObject.Find("Dance Studio").transform;
-                probe.transform.position = studio.TransformPoint(new Vector3(0, 1, -2));
-                probe.transform.localScale = Vector3.one;
+                // 反射した頭部の正面を狙い、短い描画距離と専用レイヤーで本体や背景を除外する。
+                headModel.gameObject.layer = 31;
                 material.SetColor("_BaseColor", Color.magenta);
-                probe.GetComponent<Renderer>().sharedMaterial = material;
+                material.SetFloat("_Cull", originalMaterial.GetFloat("_Cull"));
+                renderer.sharedMaterial = material;
 
                 var camera = cameraObject.AddComponent<Camera>();
                 camera.enabled = false;
-                camera.cullingMask = 1 << probe.layer;
+                camera.cullingMask = 1 << headModel.gameObject.layer;
+                camera.nearClipPlane = 0.01f;
+                camera.farClipPlane = 0.55f;
                 camera.clearFlags = CameraClearFlags.SolidColor;
                 camera.backgroundColor = Color.black;
                 camera.targetTexture = target;
-                var position = studio.TransformPoint(new Vector3(0, 1, 0));
-                var reflected = reflection.MultiplyPoint3x4(probe.transform.position);
+                var center = headModel.transform.TransformPoint(headModel.sharedMesh.bounds.center);
+                var reflected = reflection.MultiplyPoint3x4(center);
+                var forward = reflection.MultiplyVector(headModel.transform.forward);
+                var position = reflected + 0.32f * forward;
                 camera.transform.SetPositionAndRotation(position, Quaternion.LookRotation(reflected - position));
 
                 camera.cameraType = CameraType.Game;
@@ -66,10 +71,11 @@ namespace DanceLearning.Tests.EditMode
             }
             finally
             {
-                // 描画先を復元し、検証用のオブジェクトと画像を破棄する。
+                // 頭部と描画先の設定を復元し、検証用のオブジェクトと画像を破棄する。
+                headModel.gameObject.layer = originalLayer;
+                renderer.sharedMaterial = originalMaterial;
                 RenderTexture.active = previousTarget;
                 Object.DestroyImmediate(cameraObject);
-                Object.DestroyImmediate(probe);
                 Object.DestroyImmediate(material);
                 Object.DestroyImmediate(target);
                 Object.DestroyImmediate(pixel);

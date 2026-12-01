@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.Serialization;
 using UnityEngine.UI;
 using UnityEngine.XR;
@@ -104,6 +105,8 @@ namespace DanceLearning
         private Material checkerFloorMaterial;
         private Viewpoint viewpoint;
         private Vector3 thirdPersonHeading;
+        private MeshRenderer followedHeadRenderer;
+        private ShadowCastingMode followedHeadShadowMode;
         private Transform mirrorPlane;
         private float mirrorCameraDepth;
 #if UNITY_EDITOR
@@ -113,12 +116,17 @@ namespace DanceLearning
 
         public bool IsPlaying { get; private set; }
 
-        /// <summary>共通の音源と初期床材を取得し、最長クリップから全体の再生時間を決める。</summary>
+        /// <summary>共通の音源・床材・追従先の頭部を取得し、全体の再生時間を決める。</summary>
         private void Awake()
         {
             musicSource = GetComponent<AudioSource>();
             floorRenderer = studio.Find("Floor").GetComponent<MeshRenderer>();
             checkerFloorMaterial = floorRenderer.sharedMaterial;
+
+            // 頭部モデルがある場合は、視点切り替え後に戻せるよう初期の影設定を記録する。
+            var headModel = eyes.parent.Find("Head Model");
+            if (headModel != null && headModel.TryGetComponent(out followedHeadRenderer))
+                followedHeadShadowMode = followedHeadRenderer.shadowCastingMode;
 
             // 旧形式のシーンでは、保存済みの1組を新しい配列として扱う。
             if (recordings.Length == 0 && legacyAvatar != null && legacyClip != null)
@@ -392,7 +400,7 @@ namespace DanceLearning
             markerRenderer.SetPropertyBlock(color);
         }
 
-        /// <summary>鏡視点では手前のモデルによる遮蔽を防ぎ、他の視点では元の表示設定に戻す。</summary>
+        /// <summary>鏡視点では本体を隠し、一人称では追従先の頭部がカメラを遮らないようにする。</summary>
         private void UpdateSourceVisibility()
         {
             var hideSource = isActiveAndEnabled && viewpoint == Viewpoint.Mirror;
@@ -400,6 +408,14 @@ namespace DanceLearning
             {
                 if (recording?.IsConfigured == true)
                     recording.UpdateSourceVisibility(hideSource);
+            }
+
+            // 一人称の間だけ自分の頭部を影のみにして、他の視点や無効化時は元の設定に戻す。
+            if (followedHeadRenderer != null)
+            {
+                followedHeadRenderer.shadowCastingMode = isActiveAndEnabled && viewpoint == Viewpoint.FirstPerson
+                    ? ShadowCastingMode.ShadowsOnly
+                    : followedHeadShadowMode;
             }
         }
 

@@ -4,6 +4,7 @@ using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.InputSystem.XR;
 using UnityEngine.EventSystems;
+using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
@@ -498,6 +499,19 @@ namespace DanceLearning.Tests
             var sourceBones = source.GetComponentsInChildren<Transform>();
             var reflectedBones = reflected.GetComponentsInChildren<Transform>();
             var head = sourceBones.Single(bone => bone.name == "Eyes").parent;
+            // head の子にある頭部モデルが、本体と鏡像で同じメッシュを参照することを確認する。
+            var headModel = head.Find("Head Model");
+            var reflectedHeadModel = reflectedBones.Single(bone => bone.name == "Eyes").parent.Find("Head Model");
+            Assert.That(headModel, Is.Not.Null);
+            Assert.That(reflectedHeadModel, Is.Not.Null);
+            var headMesh = headModel.GetComponent<MeshFilter>().sharedMesh;
+            Assert.That(headMesh, Is.Not.Null);
+            Assert.That(headMesh.name, Is.EqualTo("MocopiHead"));
+            Assert.That(headMesh.bounds.size.y, Is.EqualTo(0.173f).Within(0.001f));
+            Assert.That(reflectedHeadModel.GetComponent<MeshFilter>().sharedMesh, Is.SameAs(headMesh));
+            var headRenderer = headModel.GetComponent<MeshRenderer>();
+            var reflectedHeadRenderer = reflectedHeadModel.GetComponent<MeshRenderer>();
+            Assert.That(headRenderer.shadowCastingMode, Is.EqualTo(ShadowCastingMode.ShadowsOnly));
             var depth = plane.InverseTransformPoint(head.position).z;
             Assert.That(depth, Is.LessThan(0));
 
@@ -508,7 +522,12 @@ namespace DanceLearning.Tests
             // XR Originが初期化時の床オフセットを書き終えてから視点を切り替える。
             yield return new WaitForSeconds(0.1f);
             playback.ToggleViewpoint();
+            Assert.That(headRenderer.shadowCastingMode, Is.EqualTo(ShadowCastingMode.On));
+            Assert.That(headRenderer.forceRenderingOff, Is.False);
             playback.ToggleViewpoint();
+            Assert.That(headRenderer.forceRenderingOff, Is.True);
+            Assert.That(reflectedHeadRenderer.enabled && !reflectedHeadRenderer.forceRenderingOff, Is.True);
+            Assert.That(reflectedHeadRenderer.shadowCastingMode, Is.EqualTo(ShadowCastingMode.On));
             playback.PlayFromStart();
             var start = head.position;
             var maxHeadDepth = float.NegativeInfinity;

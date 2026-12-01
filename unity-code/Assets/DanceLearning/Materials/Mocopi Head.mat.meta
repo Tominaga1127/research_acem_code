@@ -1,0 +1,6 @@
+fileFormatVersion: 2
+guid: f363a0c443a144868579a9f0bbfb1bb7
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 2100000
+  userData: 胴体と同じ木色で、反転した鏡像でも顔の表面を描画する頭部用マテリアル。
