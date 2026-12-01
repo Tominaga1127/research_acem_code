@@ -3293,6 +3293,7 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 8142563181548552163}
+  - component: {fileID: 8156345729186023610}
   m_Layer: 0
   m_Name: DanceStudio
   m_TagString: Untagged
@@ -3318,6 +3319,20 @@ Transform:
   - {fileID: 1713487867730156846}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &8156345729186023610
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4387798239273378341}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 973f3170ddbb4d109117749b0e0a1491, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: DanceLearning.Playback::DanceLearning.DanceStudioDimensions
+  floorRenderer: {fileID: 6324526113465664893}
+  checkerFloorMaterial: {fileID: 2100000, guid: c0378c3f303677e47bf0e4bfab3d8ec0, type: 2}
 --- !u!1 &4534050227025655238
 GameObject:
   m_ObjectHideFlags: 0

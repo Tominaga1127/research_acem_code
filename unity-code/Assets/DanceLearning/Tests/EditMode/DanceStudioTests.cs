@@ -1,5 +1,6 @@
 using System.IO;
 using System.Linq;
+using DanceLearning.Editor;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -66,15 +67,15 @@ namespace DanceLearning.Tests
             }
         }
 
-        /// <summary>スタジオの構成と全描画部品のマテリアルを確認し、余分な実行時処理がないことを検証する。</summary>
+        /// <summary>スタジオに寸法調整用のコンポーネントがあり、描画に必要な部品がそろっていることを確認する。</summary>
         [Test]
-        public void StudioHasNoRuntimeScriptsCamerasOrExtraLightsAndAllMaterialsAreValid()
+        public void StudioHasDimensionsWithoutExtraCamerasOrLightsAndAllMaterialsAreValid()
         {
             EditorSceneManager.OpenScene("Assets/DanceLearning/Scenes/Main.unity");
             var studio = GameObject.Find("Dance Studio");
             Assert.That(studio, Is.Not.Null);
-            // 生成処理はエディター専用とし、スタジオ内にスクリプト・カメラ・ライトを残さない。
-            Assert.That(studio.GetComponentsInChildren<MonoBehaviour>(), Is.Empty);
+            Assert.That(studio.GetComponentsInChildren<MonoBehaviour>(), Is.EqualTo(new[] { studio.GetComponent<DanceStudioDimensions>() }));
+            Assert.That(studio.GetComponent<DanceStudioDimensions>(), Is.Not.Null);
             Assert.That(studio.GetComponentsInChildren<Camera>(), Is.Empty);
             Assert.That(studio.GetComponentsInChildren<Light>(), Is.Empty);
             // スタジオ直下がFloor・Walls・Ceilingの3つであることを確認する。
@@ -89,15 +90,29 @@ namespace DanceLearning.Tests
         }
 
         /// <summary>床メッシュの上面を実座標で測り、X・Z方向とも50 cmごとに明暗が交互に並ぶことを確認する。</summary>
-        [Test]
-        public void CheckerFloorUsesHalfMeterSquares()
+        [TestCase(12f, 16f)]
+        [TestCase(9f, 20f)]
+        public void CheckerFloorUsesHalfMeterSquares(float width, float depth)
         {
             EditorSceneManager.OpenScene("Assets/DanceLearning/Scenes/Main.unity");
-            var floor = GameObject.Find("Dance Studio").transform.Find("Floor");
-            var material = floor.GetComponent<MeshRenderer>().sharedMaterial;
+            var studio = GameObject.Find("Dance Studio").GetComponent<DanceStudioDimensions>();
+            DanceStudioDimensionsEditor.Resize(studio, new Vector2(width, depth));
+            var floor = studio.transform.Find("Floor");
+            var renderer = floor.GetComponent<MeshRenderer>();
+            var material = renderer.sharedMaterial;
             Assert.That(material.name, Is.EqualTo("Checker Floor"));
             var scale = material.GetTextureScale("_BaseMap");
             var offset = material.GetTextureOffset("_BaseMap");
+            Assert.That(scale, Is.EqualTo(new Vector2(12.4f, 16.4f)));
+            var properties = new MaterialPropertyBlock();
+            renderer.GetPropertyBlock(properties);
+            // 寸法を変更した床では、共用マテリアルの設定に代わる描画用のUV変換を取得する。
+            if (!properties.isEmpty)
+            {
+                var map = properties.GetVector("_BaseMap_ST");
+                scale = new Vector2(map.x, map.y);
+                offset = new Vector2(map.z, map.w);
+            }
             var texture = (Texture2D)material.GetTexture("_BaseMap");
             Assert.That(texture.wrapMode, Is.EqualTo(TextureWrapMode.Repeat));
             Assert.That(texture.filterMode, Is.EqualTo(FilterMode.Trilinear));
@@ -139,6 +154,7 @@ namespace DanceLearning.Tests
                 // 検証用のメッシュと画像はシーンやアセットに残さない。
                 Object.DestroyImmediate(probe);
                 Object.DestroyImmediate(pixels);
+                EditorSceneManager.OpenScene("Assets/DanceLearning/Scenes/Main.unity");
             }
         }
 

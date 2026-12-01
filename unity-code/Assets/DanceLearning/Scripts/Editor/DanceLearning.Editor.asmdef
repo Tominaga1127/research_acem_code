@@ -1,0 +1,11 @@
+{
+    "name": "DanceLearning.Editor",
+    "references": [
+        "DanceLearning.Playback",
+        "Unity.InputSystem",
+        "Unity.RenderPipelines.Universal.Runtime",
+        "Unity.XR.CoreUtils",
+        "UnityEngine.UI"
+    ],
+    "includePlatforms": ["Editor"]
+}

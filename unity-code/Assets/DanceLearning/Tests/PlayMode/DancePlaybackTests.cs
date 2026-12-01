@@ -67,6 +67,66 @@ namespace DanceLearning.Tests
         }
 
 #if UNITY_EDITOR
+        /// <summary>変更済みの形状から鏡面を作り、奥行きの中央と床材切り替えを確認する。</summary>
+        [UnityTest]
+        public IEnumerator ResizedStudioCentersMirrorAndPreservesCheckerFloor()
+        {
+            // シーンを読み直し、縮小・拡大の両方を新しい再生コンポーネントで確認する。
+            foreach (var depth in new[] { 8f, 20f })
+            {
+                yield return SceneManager.LoadSceneAsync("Assets/DanceLearning/Scenes/Main.unity");
+                var original = Object.FindAnyObjectByType<DancePlayback>();
+                original.enabled = false;
+                var studio = GameObject.Find("Dance Studio").transform;
+                studio.gameObject.SetActive(false);
+                var floor = studio.Find("Floor");
+                var ceiling = studio.Find("Ceiling");
+                var front = studio.Find("Walls/Front Wall");
+                var back = studio.Find("Walls/Back Wall");
+                // 再生開始前に編集済みのTransformが読み込まれた状態を作る。
+                floor.localScale = new Vector3(12.4f, floor.localScale.y, depth + 0.4f);
+                ceiling.localScale = new Vector3(12.4f, ceiling.localScale.y, depth + 0.4f);
+                front.localPosition = new Vector3(0f, front.localPosition.y, depth * 0.5f + 0.1f);
+                back.localPosition = new Vector3(0f, back.localPosition.y, -depth * 0.5f - 0.1f);
+                studio.gameObject.SetActive(true);
+                Physics.SyncTransforms();
+
+                var session = new GameObject("Test Resized Studio Playback");
+                session.SetActive(false);
+                try
+                {
+                    session.transform.SetPositionAndRotation(original.transform.position, original.transform.rotation);
+                    var playback = session.AddComponent<DancePlayback>();
+                    EditorUtility.CopySerialized(original, playback);
+                    playback.enabled = true;
+                    session.SetActive(true);
+
+                    var plane = session.transform.Find("Mirror Plane");
+                    var frontEdge = front.GetComponent<BoxCollider>().bounds.min.z;
+                    var backEdge = back.GetComponent<BoxCollider>().bounds.max.z;
+                    Assert.That(frontEdge - plane.position.z, Is.EqualTo(depth * 0.5f).Within(0.001f));
+                    Assert.That(plane.position.z - backEdge, Is.EqualTo(depth * 0.5f).Within(0.001f));
+
+                    var renderer = floor.GetComponent<MeshRenderer>();
+                    var properties = new MaterialPropertyBlock();
+                    renderer.GetPropertyBlock(properties);
+                    var mapTransform = properties.GetVector("_BaseMap_ST");
+                    Assert.That(mapTransform.y, Is.EqualTo(depth + 0.4f).Within(0.001f));
+                    playback.ToggleFloor();
+                    Assert.That(renderer.sharedMaterial.name, Is.EqualTo("Oak Floor"));
+                    Assert.That(renderer.HasPropertyBlock(), Is.False);
+                    playback.ToggleFloor();
+                    Assert.That(renderer.sharedMaterial.name, Is.EqualTo("Checker Floor"));
+                    renderer.GetPropertyBlock(properties);
+                    Assert.That(properties.GetVector("_BaseMap_ST"), Is.EqualTo(mapTransform));
+                }
+                finally
+                {
+                    Object.Destroy(session);
+                }
+            }
+        }
+
         /// <summary>テスト用の2体が同じ時刻で動き、最後の1体が止まるまで楽曲が続くことを確認する。</summary>
         [UnityTest]
         public IEnumerator SharedPlaybackSamplesEachAvatarAndMirrorUntilLongestClipEnds()
@@ -386,6 +446,38 @@ namespace DanceLearning.Tests
             Assert.That(label.text, Is.EqualTo("First Person  (B)"));
             Assert.That(eyes.position, Is.EqualTo(eyesBeforeSwitch));
             AssertFirstPersonPose(camera, eyes, hmdRotation);
+        }
+
+        /// <summary>アバターを停止した状態で、HMDの並進が三人称とミラーのカメラ位置に伝わらないことを確認する。</summary>
+        [UnityTest]
+        public IEnumerator ThirdPersonAndMirrorIgnoreHeadTranslation()
+        {
+            yield return SceneManager.LoadSceneAsync("Assets/DanceLearning/Scenes/Main.unity");
+            var playback = Object.FindAnyObjectByType<DancePlayback>();
+            var camera = Camera.main;
+            var viewpointLabel = GameObject.Find("Switch Viewpoint").GetComponentInChildren<Text>();
+            camera.GetComponent<TrackedPoseDriver>().enabled = false;
+            var initialHeadPosition = new Vector3(0.2f, 1.6f, -0.3f);
+            var movedHeadPosition = new Vector3(-0.4f, 1.2f, 0.5f);
+
+            // XR Originがシーンの初期床オフセットを更新してから比較を始める。
+            yield return new WaitForSeconds(0.1f);
+            camera.transform.localRotation = Quaternion.Euler(16, -27, 19);
+
+            // 一人称から順に切り替え、各視点で同じ前後・左右・上下の移動を再現する。
+            foreach (var viewpoint in new[] { "Third Person  (B)", "Mirror  (B)" })
+            {
+                camera.transform.localPosition = initialHeadPosition;
+                playback.ToggleViewpoint();
+                Assert.That(viewpointLabel.text, Is.EqualTo(viewpoint));
+                var initialCameraPosition = camera.transform.position;
+
+                camera.transform.localPosition = movedHeadPosition;
+                yield return null;
+
+                Assert.That(Vector3.Distance(camera.transform.position, initialCameraPosition),
+                    Is.LessThan(0.001f), viewpoint);
+            }
         }
 
         /// <summary>HMDで見回してもステージのワールド姿勢と視点の位置が変わらず、撮影方向だけが変わることを確認する。</summary>

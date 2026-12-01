@@ -7,7 +7,7 @@ using UnityEngine.Rendering;
 namespace DanceLearning.Editor
 {
     /// <summary>
-    /// Main.unityに、XR Originを囲む市松模様の床・四方の壁・天井を作成するエディター専用のファイル。
+    /// Main.unityに、XR Originを囲む幅・奥行き調整可能な床・四方の壁・天井を作成する。
     /// 形状やマテリアルをアセットとして保存するため、HMD実行時には生成処理が走らない。
     /// </summary>
     public static class DanceStudioBuilder
@@ -48,6 +48,9 @@ namespace DanceLearning.Editor
             root.transform.position = origin.position + new Vector3(0, 0, 2);
             var floor = Box(root.transform, "Floor", new Vector3(0, -0.1f, 0), new Vector3(12.4f, 0.2f, 16.4f), oakFloor);
             ConfigureCheckerFloor(floor);
+            // 新しく生成したPrefabでも、Inspectorで寸法を調整できるよう床材と床を登録する。
+            var floorRenderer = floor.GetComponent<MeshRenderer>();
+            root.AddComponent<DanceStudioDimensions>().ConfigureFloor(floorRenderer, floorRenderer.sharedMaterial);
             CreateCeiling(root.transform, wall);
             var walls = new GameObject("Walls").transform;
             walls.SetParent(root.transform, false);
@@ -136,8 +139,9 @@ namespace DanceLearning.Editor
         private static void CreateCeiling(Transform root, Material wall)
         {
             const float thickness = 0.2f;
+            var floorScale = root.Find("Floor").localScale;
             Box(root, "Ceiling", new Vector3(0, RoomHeight + thickness * 0.5f, 0),
-                new Vector3(12.4f, thickness, 16.4f), wall);
+                new Vector3(floorScale.x, thickness, floorScale.z), wall);
         }
 
         /// <summary>50 cmのマスを2つ含む画像を床の各方向に1 m周期で並べ、中央をマスの境界にする。</summary>

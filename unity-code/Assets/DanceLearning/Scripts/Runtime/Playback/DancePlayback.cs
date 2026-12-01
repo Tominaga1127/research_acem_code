@@ -102,6 +102,7 @@ namespace DanceLearning
         private bool secondaryButtonWasPressed;
         private bool floorButtonWasPressed;
         private MeshRenderer floorRenderer;
+        private DanceStudioDimensions studioDimensions;
         private Material checkerFloorMaterial;
         private Viewpoint viewpoint;
         private Vector3 thirdPersonHeading;
@@ -121,6 +122,7 @@ namespace DanceLearning
         {
             musicSource = GetComponent<AudioSource>();
             floorRenderer = studio.Find("Floor").GetComponent<MeshRenderer>();
+            studioDimensions = studio.GetComponent<DanceStudioDimensions>();
             checkerFloorMaterial = floorRenderer.sharedMaterial;
 
             // 頭部モデルがある場合は、視点切り替え後に戻せるよう初期の影設定を記録する。
@@ -203,6 +205,9 @@ namespace DanceLearning
             // 市松模様のときは木目に切り替え、木目のときは市松模様に戻す。
             var useOak = floorRenderer.sharedMaterial == checkerFloorMaterial;
             floorRenderer.sharedMaterial = useOak ? oakFloorMaterial : checkerFloorMaterial;
+            // 切り替えた床材に合わせ、寸法に応じた市松模様のUV設定を適用または解除する。
+            if (studioDimensions != null)
+                studioDimensions.RefreshFloorPattern();
             floorLabel.text = useOak ? OakFloorLabel : CheckerFloorLabel;
         }
 
@@ -288,7 +293,7 @@ namespace DanceLearning
                 CreateMirrorMarker(name, position, scale, color);
         }
 
-        /// <summary>床の中央上面を原点とする鏡面の位置と向きを求める。</summary>
+        /// <summary>前後の壁から等距離になる床の中央上面を、鏡面の原点にする。</summary>
         private Pose GetMirrorPose(BoxCollider floor)
         {
             var position = floor.transform.TransformPoint(floor.center + Vector3.up * (floor.size.y * 0.5f));

@@ -1,6 +1,6 @@
 {
     "name": "DanceLearning.EditMode.Tests",
-    "references": ["DanceLearning.Playback"],
+    "references": ["DanceLearning.Playback", "DanceLearning.Editor"],
     "includePlatforms": ["Editor"],
     "optionalUnityReferences": ["TestAssemblies"]
 }
