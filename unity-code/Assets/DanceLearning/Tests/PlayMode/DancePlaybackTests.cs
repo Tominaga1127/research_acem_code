@@ -22,8 +22,8 @@ namespace DanceLearning.Tests
         {
             yield return SceneManager.LoadSceneAsync("Assets/DanceLearning/Scenes/Main.unity");
             var playback = Object.FindAnyObjectByType<DancePlayback>();
-            var avatar = playback.transform.Find("Mocopi Avatar");
-            var musicSource = avatar.parent.GetComponent<AudioSource>();
+            // アバターの表示名に依存せず、共通の楽曲を管理する再生ルートから音源を取得する。
+            var musicSource = playback.GetComponent<AudioSource>();
             Assert.That(musicSource, Is.Not.Null);
             var recordingMusic = musicSource.clip;
             Assert.That(recordingMusic, Is.Not.Null);

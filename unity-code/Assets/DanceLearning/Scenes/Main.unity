@@ -1504,7 +1504,8 @@ AudioSource:
   m_Enabled: 1
   serializedVersion: 4
   OutputAudioMixerGroup: {fileID: 0}
-  m_audioClip: {fileID: 8300000, guid: 1fe0f71bc0e17ea4e9258dbac994c368, type: 3}
+  m_audioClip: {fileID: 0}
+  m_Resource: {fileID: 8300000, guid: 1fe0f71bc0e17ea4e9258dbac994c368, type: 3}
   m_PlayOnAwake: 0
   m_Volume: 1
   m_Pitch: 1
@@ -2350,7 +2351,7 @@ PrefabInstance:
     m_Modifications:
     - target: {fileID: 2842488814691211297, guid: 6ad2e69479547094ba66bf5312752f14, type: 3}
       propertyPath: m_LocalPosition.x
-      value: 0
+      value: -0.001
       objectReference: {fileID: 0}
     - target: {fileID: 2842488814691211297, guid: 6ad2e69479547094ba66bf5312752f14, type: 3}
       propertyPath: m_LocalPosition.y
@@ -2390,7 +2391,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 8369346882458270618, guid: 6ad2e69479547094ba66bf5312752f14, type: 3}
       propertyPath: m_Name
-      value: Mocopi Avatar
+      value: Dancer1
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Serialization;
 using UnityEngine.UI;
@@ -51,6 +52,9 @@ namespace DanceLearning
 
             public bool IsConfigured => avatar != null && clip != null;
             public float Duration => clip.length;
+#if UNITY_EDITOR
+            public GameObject Avatar => avatar;
+#endif
 
             public AvatarRecording(GameObject avatar, AnimationClip clip)
             {
@@ -250,14 +254,11 @@ namespace DanceLearning
         /// <summary>スタジオ中央に鏡面を固定し、鏡像と床から天井までの枠を配置する。</summary>
         private void CreateMirror()
         {
-            var floor = studio.Find("Floor").GetComponent<BoxCollider>();
-            var planePosition = floor.transform.TransformPoint(floor.center + Vector3.up * (floor.size.y * 0.5f));
-            var headPosition = eyes.parent.position;
-            var mirrorRotation = Quaternion.LookRotation(studio.forward);
+            var pose = GetMirrorPose(studio.Find("Floor").GetComponent<BoxCollider>());
             mirrorPlane = new GameObject("Mirror Plane").transform;
             mirrorPlane.SetParent(transform, false);
-            mirrorPlane.SetPositionAndRotation(planePosition, mirrorRotation);
-            mirrorCameraDepth = mirrorPlane.InverseTransformPoint(headPosition).z;
+            mirrorPlane.SetPositionAndRotation(pose.position, pose.rotation);
+            mirrorCameraDepth = mirrorPlane.InverseTransformPoint(eyes.parent.position).z;
 
             // 鏡面の座標系で奥行きだけを反転する。クリップのルート移動と全ボーンに同じ反射がかかる。
             var reflection = new GameObject("Reflection Space").transform;
@@ -266,7 +267,7 @@ namespace DanceLearning
             var playbackSpace = new GameObject("Reflected Playback Space").transform;
             playbackSpace.SetParent(reflection, false);
             playbackSpace.localPosition = mirrorPlane.InverseTransformPoint(transform.position);
-            playbackSpace.localRotation = Quaternion.Inverse(mirrorRotation) * transform.rotation;
+            playbackSpace.localRotation = Quaternion.Inverse(pose.rotation) * transform.rotation;
             // 各アバターのローカル座標を共通の反射空間にコピーする。
             foreach (var recording in recordings)
             {
@@ -274,36 +275,106 @@ namespace DanceLearning
                     recording.CreateReflection(playbackSpace);
             }
 
-            var leftWall = studio.Find("Walls/Left Wall").GetComponent<BoxCollider>();
-            var rightWall = studio.Find("Walls/Right Wall").GetComponent<BoxCollider>();
-            var leftEdge = GetWallInnerEdge(leftWall, 1);
-            var rightEdge = GetWallInnerEdge(rightWall, -1);
-            var frameWidth = rightEdge - leftEdge;
-            var frameCenter = (leftEdge + rightEdge) * 0.5f;
-            // 枠用のマテリアルが設定されている場合に、床と天井の内面に上下端を合わせる。
-            if (mirrorMarkerMaterial != null)
+            var color = CreateMirrorMarkerColor();
+            foreach (var (name, position, scale) in GetMirrorMarkers(mirrorPlane.worldToLocalMatrix))
+                CreateMirrorMarker(name, position, scale, color);
+        }
+
+        /// <summary>床の中央上面を原点とする鏡面の位置と向きを求める。</summary>
+        private Pose GetMirrorPose(BoxCollider floor)
+        {
+            var position = floor.transform.TransformPoint(floor.center + Vector3.up * (floor.size.y * 0.5f));
+            return new Pose(position, Quaternion.LookRotation(studio.forward));
+        }
+
+        /// <summary>室内側の壁・床・天井に沿う4本の鏡枠の位置と寸法を返す。</summary>
+        private IEnumerable<(string Name, Vector3 Position, Vector3 Scale)> GetMirrorMarkers(Matrix4x4 worldToMirror)
+        {
+            // 編集中にマテリアルやスタジオの部品が未設定なら、枠は描画しない。
+            if (mirrorMarkerMaterial == null)
+                yield break;
+
+            var leftWall = studio.Find("Walls/Left Wall");
+            var rightWall = studio.Find("Walls/Right Wall");
+            var ceilingObject = studio.Find("Ceiling");
+            if (leftWall == null || !leftWall.TryGetComponent<BoxCollider>(out var left) ||
+                rightWall == null || !rightWall.TryGetComponent<BoxCollider>(out var right) ||
+                ceilingObject == null || !ceilingObject.TryGetComponent<BoxCollider>(out var ceiling))
             {
-                var ceiling = studio.Find("Ceiling").GetComponent<BoxCollider>();
-                var underside = ceiling.center - Vector3.up * (ceiling.size.y * 0.5f);
-                var frameHeight = mirrorPlane.InverseTransformPoint(ceiling.transform.TransformPoint(underside)).y;
-                const float thickness = 0.045f;
-                var color = new MaterialPropertyBlock();
-                color.SetColor("_BaseColor", new Color(0.05f, 0.65f, 0.62f));
-                var horizontal = new Vector3(frameWidth, thickness, thickness);
-                var vertical = new Vector3(thickness, frameHeight, thickness);
-                CreateMirrorMarker("Floor Marker", new Vector3(frameCenter, thickness * 0.5f, 0), horizontal, color);
-                CreateMirrorMarker("Top Marker", new Vector3(frameCenter, frameHeight - thickness * 0.5f, 0), horizontal, color);
-                CreateMirrorMarker("Left Marker", new Vector3(leftEdge + thickness * 0.5f, frameHeight * 0.5f, 0), vertical, color);
-                CreateMirrorMarker("Right Marker", new Vector3(rightEdge - thickness * 0.5f, frameHeight * 0.5f, 0), vertical, color);
+                yield break;
             }
+
+            var leftEdge = GetWallInnerEdge(left, 1, worldToMirror);
+            var rightEdge = GetWallInnerEdge(right, -1, worldToMirror);
+            var underside = ceiling.center - Vector3.up * (ceiling.size.y * 0.5f);
+            var frameHeight = worldToMirror.MultiplyPoint3x4(ceilingObject.TransformPoint(underside)).y;
+            var frameCenter = (leftEdge + rightEdge) * 0.5f;
+            const float thickness = 0.045f;
+            var horizontal = new Vector3(rightEdge - leftEdge, thickness, thickness);
+            var vertical = new Vector3(thickness, frameHeight, thickness);
+            yield return ("Floor Marker", new Vector3(frameCenter, thickness * 0.5f, 0), horizontal);
+            yield return ("Top Marker", new Vector3(frameCenter, frameHeight - thickness * 0.5f, 0), horizontal);
+            yield return ("Left Marker", new Vector3(leftEdge + thickness * 0.5f, frameHeight * 0.5f, 0), vertical);
+            yield return ("Right Marker", new Vector3(rightEdge - thickness * 0.5f, frameHeight * 0.5f, 0), vertical);
         }
 
         /// <summary>左右の壁から、室内側の表面の横位置を鏡面の座標で求める。</summary>
-        private float GetWallInnerEdge(BoxCollider wall, float inwardDirection)
+        private static float GetWallInnerEdge(BoxCollider wall, float inwardDirection, Matrix4x4 worldToMirror)
         {
             var edge = wall.center + Vector3.right * (wall.size.x * 0.5f * inwardDirection);
-            return mirrorPlane.InverseTransformPoint(wall.transform.TransformPoint(edge)).x;
+            return worldToMirror.MultiplyPoint3x4(wall.transform.TransformPoint(edge)).x;
         }
+
+        /// <summary>鏡枠のマテリアルを複製せず、部材の表示色を設定する。</summary>
+        private static MaterialPropertyBlock CreateMirrorMarkerColor()
+        {
+            var color = new MaterialPropertyBlock();
+            color.SetColor("_BaseColor", new Color(0.05f, 0.65f, 0.62f));
+            return color;
+        }
+
+#if UNITY_EDITOR
+        /// <summary>Sceneビュー用に鏡面の位置・反射行列・枠の描画情報を渡す。</summary>
+        public bool TryGetMirrorPreview(out Matrix4x4 reflection,
+            out IEnumerable<(Matrix4x4 Matrix, Material Material, MaterialPropertyBlock Properties)> frame)
+        {
+            reflection = default;
+            frame = null;
+            // シーンでスタジオを設定する途中は、鏡面の描画を保留する。
+            var floorTransform = studio != null ? studio.Find("Floor") : null;
+            if (!isActiveAndEnabled || floorTransform == null || !floorTransform.TryGetComponent<BoxCollider>(out var floor))
+                return false;
+
+            var pose = GetMirrorPose(floor);
+            var mirrorToWorld = transform.localToWorldMatrix * Matrix4x4.TRS(
+                transform.InverseTransformPoint(pose.position), Quaternion.Inverse(transform.rotation) * pose.rotation,
+                Vector3.one);
+            reflection = mirrorToWorld * Matrix4x4.Scale(new Vector3(1, 1, -1)) * mirrorToWorld.inverse;
+            frame = GetMirrorPreviewFrame(mirrorToWorld);
+            return true;
+        }
+
+        /// <summary>再生時と同じ位置、寸法、色を使って確認用の鏡枠を描画する。</summary>
+        private IEnumerable<(Matrix4x4, Material, MaterialPropertyBlock)> GetMirrorPreviewFrame(Matrix4x4 mirrorToWorld)
+        {
+            var color = CreateMirrorMarkerColor();
+            foreach (var (_, position, scale) in GetMirrorMarkers(mirrorToWorld.inverse))
+                yield return (mirrorToWorld * Matrix4x4.TRS(position, Quaternion.identity, scale), mirrorMarkerMaterial, color);
+        }
+
+        /// <summary>編集時も新旧両方の収録設定から、鏡像を表示するアバターを取得する。</summary>
+        public IEnumerable<GameObject> GetMirrorPreviewAvatars()
+        {
+            if (recordings.Length == 0 && legacyAvatar != null && legacyClip != null)
+                yield return legacyAvatar;
+
+            foreach (var recording in recordings)
+            {
+                if (recording?.IsConfigured == true)
+                    yield return recording.Avatar;
+            }
+        }
+#endif
 
         /// <summary>枠の部材を表示専用のメッシュとして配置する。</summary>
         private void CreateMirrorMarker(string markerName, Vector3 position, Vector3 scale, MaterialPropertyBlock color)
