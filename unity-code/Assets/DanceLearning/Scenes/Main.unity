@@ -1478,7 +1478,7 @@ MonoBehaviour:
   thirdPersonHeight: 0.25
   studio: {fileID: 3786946032446407429}
   mirrorMarkerMaterial: {fileID: 2100000, guid: 23ca2d6009823bb4ebaed2ae7b4fcd25, type: 2}
-  bpm: 153
+  bpm: 154
   startCount: 7
 --- !u!4 &1041444371
 Transform:
