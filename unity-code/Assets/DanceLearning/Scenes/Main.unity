@@ -1478,7 +1478,7 @@ MonoBehaviour:
   thirdPersonHeight: 0.25
   studio: {fileID: 3786946032446407429}
   mirrorMarkerMaterial: {fileID: 2100000, guid: 23ca2d6009823bb4ebaed2ae7b4fcd25, type: 2}
-  bpm: 154
+  bpm: 155
   startCount: 7
 --- !u!4 &1041444371
 Transform:
@@ -2042,11 +2042,11 @@ Camera:
   m_GameObject: {fileID: 1652977123}
   m_Enabled: 1
   serializedVersion: 2
-  m_ClearFlags: 1
+  m_ClearFlags: 4
   m_BackGroundColor: {r: 0.19215687, g: 0.3019608, b: 0.4745098, a: 0}
   m_projectionMatrixMode: 1
   m_GateFitMode: 2
-  m_FOVAxisMode: 0
+  m_FOVAxisMode: 1
   m_Iso: 200
   m_ShutterSpeed: 0.005
   m_Aperture: 16
@@ -2066,7 +2066,7 @@ Camera:
     height: 1
   near clip plane: 0.01
   far clip plane: 1000
-  field of view: 60
+  field of view: 70.89771
   orthographic: 0
   orthographic size: 5
   m_Depth: 0

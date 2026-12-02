@@ -618,6 +618,9 @@ namespace DanceLearning.Tests
             var floorPose = new Pose(floor.position, floor.rotation);
             var originPose = new Pose(xrOrigin.position, xrOrigin.rotation);
             var cameraPose = new Pose(camera.transform.position, camera.transform.rotation);
+            // HMDが正面を向いているときの視線と上方向を、床の法線と比較する。
+            Assert.That(Vector3.Dot(camera.transform.forward, floor.up), Is.EqualTo(0f).Within(0.001f));
+            Assert.That(Vector3.Dot(camera.transform.up, floor.up), Is.EqualTo(1f).Within(0.001f));
             // ヨー・ピッチ・ロールを含む大きな首振りを左右に入力し、基準方向からの回転を比較する。
             foreach (var hmdRotation in new[] { Quaternion.Euler(25, 60, -15), Quaternion.Euler(-20, -55, 12) })
             {
@@ -634,15 +637,16 @@ namespace DanceLearning.Tests
             }
         }
 
-        /// <summary>HMDを正面に向けた状態で、収録全体のアバターが基準の構図に収まることを確認する。</summary>
+        /// <summary>三人称視点でHMDを下に向ければ、収録全体でアバターの足先まで見えることを確認する。</summary>
         [UnityTest]
-        public IEnumerator ThirdPersonKeepsAvatarInFrameWhenLookingForward()
+        public IEnumerator ThirdPersonKeepsAvatarInFrameWhenLookingDown()
         {
             yield return SceneManager.LoadSceneAsync("Assets/DanceLearning/Scenes/Main.unity");
             var playback = Object.FindAnyObjectByType<DancePlayback>();
             var camera = Camera.main;
             camera.GetComponent<TrackedPoseDriver>().enabled = false;
-            camera.transform.localRotation = Quaternion.identity;
+            // HMDを正面から20度下に向けたときの追跡姿勢を再現する。
+            camera.transform.localRotation = Quaternion.Euler(20, 0, 0);
             var renderers = playback.transform.GetChild(0).GetComponentsInChildren<MeshRenderer>();
             playback.ToggleViewpoint();
             playback.PlayFromStart();
@@ -652,7 +656,7 @@ namespace DanceLearning.Tests
             try
             {
                 Time.timeScale = 5;
-                // 収録の各フレームで、正面を向いたときのアバターの描画範囲を確認する。
+                // 収録の各フレームで、下を向いたときのアバターの描画範囲を確認する。
                 while (playback.IsPlaying && Time.realtimeSinceStartup < deadline)
                 {
                     yield return null;
@@ -810,11 +814,11 @@ namespace DanceLearning.Tests
             ExecuteEvents.Execute(button.gameObject, pointer, ExecuteEvents.pointerClickHandler);
         }
 
-        /// <summary>三人称の固定オフセットと、基準の構図に重ねたHMD回転を確認する。</summary>
+        /// <summary>三人称の固定オフセットと、床と平行な基準方向に重ねたHMD回転を確認する。</summary>
         private static void AssertThirdPersonPose(Camera camera, Transform eyes, Vector3 heading, Quaternion hmdRotation)
         {
             var target = eyes.parent.position - heading * 2.8f + Vector3.up * 0.25f;
-            var framingRotation = Quaternion.LookRotation(eyes.parent.position - Vector3.up * 0.75f - target);
+            var framingRotation = Quaternion.LookRotation(heading, Vector3.up);
             Assert.That(Vector3.Distance(camera.transform.position, target), Is.LessThan(0.001f));
             Assert.That(Quaternion.Angle(camera.transform.rotation, framingRotation * hmdRotation), Is.LessThan(0.1f));
         }

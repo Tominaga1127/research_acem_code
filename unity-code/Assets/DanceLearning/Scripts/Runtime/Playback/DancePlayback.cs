@@ -20,7 +20,6 @@ namespace DanceLearning
     [DefaultExecutionOrder(100)]
     public sealed class DancePlayback : MonoBehaviour
     {
-        private const float ThirdPersonAimBelowHead = 0.75f;
         public const string CheckerFloorLabel = "Checker  (X)";
         private const string OakFloorLabel = "Oak  (X)";
         private const int CountLength = 8;
@@ -39,7 +38,7 @@ namespace DanceLearning
         [SerializeField] private Text floorLabel;
         [SerializeField] private Material oakFloorMaterial;
         [SerializeField, Min(0)] private float thirdPersonDistance = 2.8f;
-        [SerializeField, Min(0)] private float thirdPersonHeight = 0.25f;
+        [SerializeField, Min(0), Tooltip("頭の付け根を基準にした三人称カメラの高さオフセット")] private float thirdPersonHeight = 0.25f;
         [SerializeField, Tooltip("鏡面の基準となる Dance Studio のルート")] private Transform studio;
         [SerializeField] private Material mirrorMarkerMaterial;
         [SerializeField, HideInInspector, Min(0f), Tooltip("一定テンポのBPM。0は未設定。")]
@@ -559,9 +558,8 @@ namespace DanceLearning
                 // 頭の付け根の位置に追従し、首が回ってもカメラのオフセットは回さない。
                 var headPosition = eyes.parent.position;
                 targetPosition = headPosition - thirdPersonHeading * thirdPersonDistance + Vector3.up * thirdPersonHeight;
-                var bodyCenter = headPosition - Vector3.up * ThirdPersonAimBelowHead;
-                // XR Originは基準の構図に向け、HMDの回転は子カメラのローカル回転としてそのまま重ねる。
-                xrOrigin.rotation = Quaternion.LookRotation(bodyCenter - targetPosition);
+                // 基準の視線を床と平行にし、HMDの回転は子カメラのローカル回転として重ねる。
+                xrOrigin.rotation = Quaternion.LookRotation(thirdPersonHeading, Vector3.up);
             }
             else
             {
