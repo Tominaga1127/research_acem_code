@@ -68,7 +68,7 @@ namespace DanceLearning.Tests
         }
 
 #if UNITY_EDITOR
-        /// <summary>実際の再生ボタンで曲を開始し、左上の数字が音源の位置・終了・再再生に追従することを確認する。</summary>
+        /// <summary>再生ボタンで曲を開始し、床面切り替えボタンの下にある数字が音源に追従することを確認する。</summary>
         [UnityTest]
         public IEnumerator BeatCountFollowsMusicAndRestarts()
         {
@@ -82,6 +82,7 @@ namespace DanceLearning.Tests
             var camera = Camera.main;
             var playButton = GameObject.Find("Play Recording").GetComponent<Button>();
             var viewpointButton = GameObject.Find("Switch Viewpoint").GetComponent<Button>();
+            var floorButtonRect = (RectTransform)GameObject.Find("Switch Floor").transform;
             camera.GetComponent<TrackedPoseDriver>().enabled = false;
             yield return null;
             Canvas.ForceUpdateCanvases();
@@ -90,16 +91,16 @@ namespace DanceLearning.Tests
             {
                 musicSource.clip = music;
                 SetBeatSettings(playback, 120f, 7);
-                Assert.That(camera.transform.Find("Beat Count"), Is.Null);
+                Assert.That(floorButtonRect.Find("Beat Count"), Is.Null);
 
                 ClickButton(playButton, camera);
-                var panel = (RectTransform)camera.transform.Find("Beat Count");
+                var panel = (RectTransform)floorButtonRect.Find("Beat Count");
                 Assert.That(panel, Is.Not.Null);
                 var label = panel.GetComponentInChildren<TextMeshProUGUI>();
-                Assert.That(panel.GetComponent<Canvas>().renderMode, Is.EqualTo(RenderMode.WorldSpace));
+                Assert.That(label.canvas, Is.SameAs(floorButtonRect.GetComponentInParent<Canvas>()));
                 Assert.That(label.text, Is.EqualTo("7"));
 
-                // 視点を1周切り替え、各視点でパネルの四隅が左上の範囲内に収まることを確認する。
+                // 各視点で、パネルの四隅がボタンの下にあり、描画範囲に収まることを確認する。
                 var corners = new Vector3[4];
                 for (var view = 0; view < 3; view++)
                 {
@@ -107,8 +108,9 @@ namespace DanceLearning.Tests
                     foreach (var corner in corners)
                     {
                         var viewport = camera.WorldToViewportPoint(corner);
-                        Assert.That(viewport.x, Is.InRange(0f, 0.5f));
-                        Assert.That(viewport.y, Is.InRange(0.5f, 1f));
+                        Assert.That(floorButtonRect.InverseTransformPoint(corner).y, Is.LessThan(floorButtonRect.rect.yMin));
+                        Assert.That(viewport.x, Is.InRange(0f, 1f));
+                        Assert.That(viewport.y, Is.InRange(0f, 1f));
                         Assert.That(viewport.z, Is.GreaterThan(0f));
                     }
                     viewpointButton.onClick.Invoke();
@@ -156,14 +158,14 @@ namespace DanceLearning.Tests
             yield return SceneManager.LoadSceneAsync("Assets/DanceLearning/Scenes/Main.unity");
             var playback = Object.FindAnyObjectByType<DancePlayback>();
             var musicSource = playback.GetComponent<AudioSource>();
-            var camera = Camera.main;
+            var floorButton = GameObject.Find("Switch Floor").transform;
 
             SetBeatSettings(playback, 0f, 1);
             playback.PlayFromStart();
             yield return null;
             Assert.That(playback.IsPlaying, Is.True);
             Assert.That(musicSource.isPlaying, Is.True);
-            Assert.That(camera.transform.Find("Beat Count"), Is.Null);
+            Assert.That(floorButton.Find("Beat Count"), Is.Null);
 
             playback.enabled = false;
             SetBeatSettings(playback, 120f, 1);
@@ -172,7 +174,7 @@ namespace DanceLearning.Tests
             playback.PlayFromStart();
             yield return null;
             Assert.That(playback.IsPlaying, Is.True);
-            Assert.That(camera.transform.Find("Beat Count"), Is.Null);
+            Assert.That(floorButton.Find("Beat Count"), Is.Null);
         }
 
         /// <summary>Audio SourceのInspectorと同じシリアライズ項目にテスト用の拍設定を書き込む。</summary>

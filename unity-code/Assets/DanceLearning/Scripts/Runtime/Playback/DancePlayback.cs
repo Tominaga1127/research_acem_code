@@ -286,36 +286,34 @@ namespace DanceLearning
                 return;
             }
 
-            // 有効な設定で初めて再生したときに、現在のXRカメラへ表示を追加する。
+            // 有効な設定で初めて再生したときに、床面切り替えボタンの下へ表示を追加する。
             if (beatCountPanel == null)
                 CreateBeatCountPanel();
 
             var songSeconds = (double)musicSource.timeSamples / clip.frequency;
             var count = GetBeatCount(songSeconds, bpm, startCount);
-            // 同じ拍の間は文字の更新を省き、画面サイズに合わせてパネルの位置を更新する。
+            // 同じ拍の間は文字の更新を省く。
             if (count != displayedCount)
             {
                 beatCountLabel.text = count.ToString();
                 displayedCount = count;
             }
 
-            beatCountPanel.position = viewCamera.ViewportToWorldPoint(new Vector3(0.17f, 0.83f, 0.6f));
             if (!beatCountPanel.gameObject.activeSelf)
                 beatCountPanel.gameObject.SetActive(true);
         }
 
-        /// <summary>XRカメラの子に、背景と数字だけを持つワールド空間Canvasを作る。</summary>
+        /// <summary>操作パネルと同じCanvasにカウントを作り、床面切り替えボタンの位置に追従させる。</summary>
         private void CreateBeatCountPanel()
         {
-            var panel = new GameObject("Beat Count", typeof(RectTransform), typeof(Canvas));
+            var panel = new GameObject("Beat Count", typeof(RectTransform));
             beatCountPanel = panel.GetComponent<RectTransform>();
-            beatCountPanel.SetParent(viewCamera.transform, false);
+            beatCountPanel.SetParent(floorButton.transform, false);
+            // ボタンの下辺中央にパネルの上辺中央を揃え、間に8 Canvas単位の余白を取る。
+            beatCountPanel.anchorMin = beatCountPanel.anchorMax = new Vector2(0.5f, 0f);
+            beatCountPanel.pivot = new Vector2(0.5f, 1f);
+            beatCountPanel.anchoredPosition = new Vector2(0f, -8f);
             beatCountPanel.sizeDelta = new Vector2(96f, 96f);
-            beatCountPanel.localScale = Vector3.one * 0.00065f;
-
-            var canvas = panel.GetComponent<Canvas>();
-            canvas.renderMode = RenderMode.WorldSpace;
-            canvas.worldCamera = viewCamera;
 
             var background = new GameObject("Background", typeof(RectTransform), typeof(Image));
             StretchToPanel(background.GetComponent<RectTransform>());
@@ -593,7 +591,7 @@ namespace DanceLearning
             }
         }
 
-        /// <summary>XRカメラに追加した表示を、再生コンポーネントの破棄時に取り除く。</summary>
+        /// <summary>床面切り替えボタンに追加した表示を、再生コンポーネントの破棄時に取り除く。</summary>
         private void OnDestroy()
         {
             if (beatCountPanel != null)
