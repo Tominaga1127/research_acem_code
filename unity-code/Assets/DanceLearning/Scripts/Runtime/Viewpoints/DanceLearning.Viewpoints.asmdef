@@ -1,4 +1,0 @@
-{
-    "name": "DanceLearning.Viewpoints",
-    "references": ["UnityEngine.UI", "Unity.RenderPipelines.Universal.Runtime"]
-}

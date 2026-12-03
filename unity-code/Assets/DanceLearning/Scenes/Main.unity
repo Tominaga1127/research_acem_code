@@ -778,7 +778,7 @@ GameObject:
   - component: {fileID: 427217011}
   - component: {fileID: 427217010}
   - component: {fileID: 427217012}
-  m_Layer: 5
+  m_Layer: 0
   m_Name: Switch Floor
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1004,7 +1004,7 @@ GameObject:
   - component: {fileID: 800737933}
   - component: {fileID: 800737932}
   - component: {fileID: 800737931}
-  m_Layer: 5
+  m_Layer: 0
   m_Name: Play Recording
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1137,7 +1137,7 @@ GameObject:
   - component: {fileID: 800737938}
   - component: {fileID: 800737937}
   - component: {fileID: 800737936}
-  m_Layer: 5
+  m_Layer: 0
   m_Name: Switch Viewpoint
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1269,7 +1269,7 @@ GameObject:
   - component: {fileID: 800737941}
   - component: {fileID: 800737943}
   - component: {fileID: 800737942}
-  m_Layer: 5
+  m_Layer: 0
   m_Name: Label
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1362,7 +1362,7 @@ GameObject:
   - component: {fileID: 1004646485}
   - component: {fileID: 1004646484}
   - component: {fileID: 1004646483}
-  m_Layer: 5
+  m_Layer: 0
   m_Name: Label
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1777,7 +1777,7 @@ GameObject:
   - component: {fileID: 1238415270}
   - component: {fileID: 1238415272}
   - component: {fileID: 1238415271}
-  m_Layer: 5
+  m_Layer: 0
   m_Name: Playback UI
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1888,7 +1888,6 @@ GameObject:
   - component: {fileID: 1652977126}
   - component: {fileID: 1652977125}
   - component: {fileID: 1652977128}
-  - component: {fileID: 1652977129}
   m_Layer: 0
   m_Name: Main Camera
   m_TagString: MainCamera
@@ -2129,20 +2128,6 @@ MonoBehaviour:
     m_VarianceClampScale: 0.9
     m_ContrastAdaptiveSharpening: 0
   m_Version: 2
---- !u!114 &1652977129
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1652977123}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: a8d41641ef6e420f979ccde40489ea43, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: DanceLearning.Viewpoints::DanceLearning.RenderTextureView
-  useRenderTexture: 0
-  verticalFieldOfView: 100.6
 --- !u!114 &1716140331
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -2275,7 +2260,7 @@ GameObject:
   - component: {fileID: 1945506030}
   - component: {fileID: 1945506032}
   - component: {fileID: 1945506031}
-  m_Layer: 5
+  m_Layer: 0
   m_Name: Label
   m_TagString: Untagged
   m_Icon: {fileID: 0}

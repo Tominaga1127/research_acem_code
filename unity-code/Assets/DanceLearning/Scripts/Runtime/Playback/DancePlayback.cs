@@ -302,13 +302,12 @@ namespace DanceLearning
                 beatCountPanel.gameObject.SetActive(true);
         }
 
-        /// <summary>操作パネルと同じCanvasとレイヤーにカウントを作り、床面切り替えボタンに追従させる。</summary>
+        /// <summary>操作パネルと同じCanvasにカウントを作り、床面切り替えボタンの位置に追従させる。</summary>
         private void CreateBeatCountPanel()
         {
             var panel = new GameObject("Beat Count", typeof(RectTransform));
             beatCountPanel = panel.GetComponent<RectTransform>();
             beatCountPanel.SetParent(floorButton.transform, false);
-            panel.layer = floorButton.gameObject.layer;
             // ボタンの下辺中央にパネルの上辺中央を揃え、間に8 Canvas単位の余白を取る。
             beatCountPanel.anchorMin = beatCountPanel.anchorMax = new Vector2(0.5f, 0f);
             beatCountPanel.pivot = new Vector2(0.5f, 1f);
@@ -335,7 +334,6 @@ namespace DanceLearning
         private void StretchToPanel(RectTransform rect)
         {
             rect.SetParent(beatCountPanel, false);
-            rect.gameObject.layer = beatCountPanel.gameObject.layer;
             rect.anchorMin = Vector2.zero;
             rect.anchorMax = Vector2.one;
             rect.offsetMin = Vector2.zero;

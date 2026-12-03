@@ -147,8 +147,6 @@ namespace DanceLearning.Editor
         private static RectTransform CreateControlPanel(Camera camera)
         {
             var panel = new GameObject("Playback UI", typeof(RectTransform), typeof(Canvas), typeof(GraphicRaycaster));
-            // Render Texture表示時も、ワールドとは別にXRカメラで操作UIを描画できるようにする。
-            panel.layer = LayerMask.NameToLayer("UI");
             panel.transform.SetParent(camera.transform, false);
             // 上段の従来位置を保ち、床面ボタンを置く下段の分だけパネルの中心を下げる。
             panel.transform.localPosition = new Vector3(0.32f, 0.3906f, 1.2f);
@@ -175,7 +173,6 @@ namespace DanceLearning.Editor
             float width, out Text text)
         {
             var buttonObject = new GameObject(objectName, typeof(RectTransform), typeof(Image), typeof(Button));
-            buttonObject.layer = panel.gameObject.layer;
             var buttonRect = buttonObject.GetComponent<RectTransform>();
             buttonRect.SetParent(panel, false);
             buttonRect.anchorMin = buttonRect.anchorMax = new Vector2(0.5f, 0.5f);
@@ -190,7 +187,6 @@ namespace DanceLearning.Editor
             button.colors = colors;
 
             var label = new GameObject("Label", typeof(RectTransform), typeof(Text));
-            label.layer = buttonObject.layer;
             FitToParent(label.GetComponent<RectTransform>(), button.transform);
             text = label.GetComponent<Text>();
             text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
