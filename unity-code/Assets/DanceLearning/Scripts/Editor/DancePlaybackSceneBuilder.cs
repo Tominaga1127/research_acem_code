@@ -80,7 +80,8 @@ namespace DanceLearning.Editor
             var viewpointButton = CreateButton(panel, "Switch Viewpoint", "First Person  (B)",
                 new Vector2(126, ButtonRowOffset), 280,
                 out var viewpointLabel);
-            UnityEventTools.AddPersistentListener(playButton.onClick, playback.PlayFromStart);
+            // 同じボタンでPlayとStopを切り替え、実行時には現在の状態をラベルに表示する。
+            UnityEventTools.AddPersistentListener(playButton.onClick, playback.TogglePlayback);
             UnityEventTools.AddPersistentListener(viewpointButton.onClick, playback.ToggleViewpoint);
             var serialized = new SerializedObject(playback);
             // 新規シーンも、アバターとクリップを組にして再生一覧へ登録する。

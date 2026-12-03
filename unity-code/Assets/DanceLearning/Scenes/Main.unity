@@ -1057,7 +1057,7 @@ MonoBehaviour:
       m_Calls:
       - m_Target: {fileID: 1041444370}
         m_TargetAssemblyTypeName: DanceLearning.DancePlayback, DanceLearning.Playback
-        m_MethodName: PlayFromStart
+        m_MethodName: TogglePlayback
         m_Mode: 0
         m_Arguments:
           m_ObjectArgument: {fileID: 0}

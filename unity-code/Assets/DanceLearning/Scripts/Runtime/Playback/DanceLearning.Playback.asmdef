@@ -1,4 +1,4 @@
 {
     "name": "DanceLearning.Playback",
-    "references": ["UnityEngine.UI", "Unity.TextMeshPro", "Unity.RenderPipelines.Universal.Runtime"]
+    "references": ["UnityEngine.UI", "Unity.TextMeshPro", "Unity.RenderPipelines.Universal.Runtime", "Unity.InputSystem"]
 }

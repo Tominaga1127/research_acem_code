@@ -68,7 +68,7 @@ namespace DanceLearning.Tests
         }
 
 #if UNITY_EDITOR
-        /// <summary>再生ボタンで曲を開始し、床面切り替えボタンの下にある数字が音源に追従することを確認する。</summary>
+        /// <summary>Canvas直下の数字がシークと停止に追従し、再生時に開始カウントに戻ることを確認する。</summary>
         [UnityTest]
         public IEnumerator BeatCountFollowsMusicAndRestarts()
         {
@@ -76,13 +76,11 @@ namespace DanceLearning.Tests
             var playback = Object.FindAnyObjectByType<DancePlayback>();
             var musicSource = playback.GetComponent<AudioSource>();
             var originalClip = musicSource.clip;
-            var originalTimeScale = Time.timeScale;
             const int sampleRate = 8000;
             var music = AudioClip.Create("Beat Count Test Music", 16 * sampleRate, 1, sampleRate, false);
             var camera = Camera.main;
             var playButton = GameObject.Find("Play Recording").GetComponent<Button>();
-            var viewpointButton = GameObject.Find("Switch Viewpoint").GetComponent<Button>();
-            var floorButtonRect = (RectTransform)GameObject.Find("Switch Floor").transform;
+            var canvas = GameObject.Find("Playback UI").GetComponent<Canvas>();
             camera.GetComponent<TrackedPoseDriver>().enabled = false;
             yield return null;
             Canvas.ForceUpdateCanvases();
@@ -91,50 +89,31 @@ namespace DanceLearning.Tests
             {
                 musicSource.clip = music;
                 SetBeatSettings(playback, 120f, 7);
-                Assert.That(floorButtonRect.Find("Beat Count"), Is.Null);
-
-                ClickButton(playButton, camera);
-                var panel = (RectTransform)floorButtonRect.Find("Beat Count");
+                yield return null;
+                var panel = (RectTransform)canvas.transform.Find("Beat Count");
                 Assert.That(panel, Is.Not.Null);
                 var label = panel.GetComponentInChildren<TextMeshProUGUI>();
-                Assert.That(label.canvas, Is.SameAs(floorButtonRect.GetComponentInParent<Canvas>()));
+                Assert.That(label.canvas, Is.SameAs(canvas));
                 Assert.That(label.text, Is.EqualTo("7"));
 
-                // 各視点で、パネルの四隅がボタンの下にあり、描画範囲に収まることを確認する。
                 var corners = new Vector3[4];
-                for (var view = 0; view < 3; view++)
+                panel.GetWorldCorners(corners);
+                // 停止時に表示するカウント全体が視野に収まることを確認する。
+                foreach (var corner in corners)
                 {
-                    panel.GetWorldCorners(corners);
-                    foreach (var corner in corners)
-                    {
-                        var viewport = camera.WorldToViewportPoint(corner);
-                        Assert.That(floorButtonRect.InverseTransformPoint(corner).y, Is.LessThan(floorButtonRect.rect.yMin));
-                        Assert.That(viewport.x, Is.InRange(0f, 1f));
-                        Assert.That(viewport.y, Is.InRange(0f, 1f));
-                        Assert.That(viewport.z, Is.GreaterThan(0f));
-                    }
-                    viewpointButton.onClick.Invoke();
-                    yield return null;
+                    var viewport = camera.WorldToViewportPoint(corner);
+                    Assert.That(viewport.x, Is.InRange(0f, 1f));
+                    Assert.That(viewport.y, Is.InRange(0f, 1f));
+                    Assert.That(viewport.z, Is.GreaterThan(0f));
                 }
 
-                // 曲内のサンプル位置を直接進め、モーションの経過時刻と独立して切り替わることを確認する。
-                musicSource.timeSamples = sampleRate * 5 / 4;
-                yield return null;
-                yield return null;
+                ClickButton(playButton, camera);
+                Assert.That(playback.BeginSeek(1.25f / playback.Duration), Is.True);
+                playback.EndSeek();
                 Assert.That(label.text, Is.EqualTo("1"));
-
-                musicSource.timeSamples = music.samples - sampleRate / 8;
-                var audioDeadline = Time.realtimeSinceStartup + 5f;
-                while (panel.gameObject.activeSelf && Time.realtimeSinceStartup < audioDeadline)
-                    yield return null;
-                Assert.That(panel.gameObject.activeSelf, Is.False);
-
-                Time.timeScale = 20f;
-                var playbackDeadline = Time.realtimeSinceStartup + 20f;
-                while (playback.IsPlaying && Time.realtimeSinceStartup < playbackDeadline)
-                    yield return null;
-                Assert.That(playback.IsPlaying, Is.False);
-                Time.timeScale = originalTimeScale;
+                ClickButton(playButton, camera);
+                Assert.That(panel.gameObject.activeSelf, Is.True);
+                Assert.That(label.text, Is.EqualTo("1"));
 
                 ClickButton(playButton, camera);
                 Assert.That(panel.gameObject.activeSelf, Is.True);
@@ -144,7 +123,6 @@ namespace DanceLearning.Tests
             }
             finally
             {
-                Time.timeScale = originalTimeScale;
                 musicSource.Stop();
                 musicSource.clip = originalClip;
                 Object.Destroy(music);
@@ -158,14 +136,14 @@ namespace DanceLearning.Tests
             yield return SceneManager.LoadSceneAsync("Assets/DanceLearning/Scenes/Main.unity");
             var playback = Object.FindAnyObjectByType<DancePlayback>();
             var musicSource = playback.GetComponent<AudioSource>();
-            var floorButton = GameObject.Find("Switch Floor").transform;
+            var canvas = GameObject.Find("Playback UI").transform;
 
             SetBeatSettings(playback, 0f, 1);
             playback.PlayFromStart();
             yield return null;
             Assert.That(playback.IsPlaying, Is.True);
             Assert.That(musicSource.isPlaying, Is.True);
-            Assert.That(floorButton.Find("Beat Count"), Is.Null);
+            Assert.That(canvas.Find("Beat Count")?.gameObject.activeSelf ?? false, Is.False);
 
             playback.enabled = false;
             SetBeatSettings(playback, 120f, 1);
@@ -174,7 +152,7 @@ namespace DanceLearning.Tests
             playback.PlayFromStart();
             yield return null;
             Assert.That(playback.IsPlaying, Is.True);
-            Assert.That(floorButton.Find("Beat Count"), Is.Null);
+            Assert.That(canvas.Find("Beat Count")?.gameObject.activeSelf ?? false, Is.False);
         }
 
         /// <summary>Audio SourceのInspectorと同じシリアライズ項目にテスト用の拍設定を書き込む。</summary>
@@ -382,7 +360,7 @@ namespace DanceLearning.Tests
             }
         }
 
-        /// <summary>市松模様で起動し、再生中も同じ床と視点で木目と市松模様を切り替えられることを確認する。</summary>
+        /// <summary>停止中は床材を切り替えられ、再生中は設定が固定されることを確認する。</summary>
         [UnityTest]
         public IEnumerator FloorButtonSwitchesMaterialsWithoutChangingPlaybackOrViewpoint()
         {
@@ -411,17 +389,18 @@ namespace DanceLearning.Tests
             Assert.That(floorLabel.text, Is.EqualTo("Oak  (X)"));
             Assert.That(playback.IsPlaying, Is.False);
 
-            // 再生と三人称視点が有効な状態でクリックし、切り替え直後の姿勢と視点を比較する。
-            ClickButton(GameObject.Find("Play Recording").GetComponent<Button>(), camera);
             ClickButton(viewpointButton, camera);
+            var playButton = GameObject.Find("Play Recording").GetComponent<Button>();
+            ClickButton(playButton, camera);
             yield return null;
             var eyes = playback.transform.GetChild(0).GetComponentsInChildren<Transform>().Single(item => item.name == "Eyes");
             var pose = eyes.position;
             var cameraPosition = camera.transform.position;
             var cameraRotation = camera.transform.rotation;
-            ClickButton(floorButton, camera);
-            Assert.That(renderer.sharedMaterial, Is.SameAs(checker));
-            Assert.That(floorLabel.text, Is.EqualTo("Checker  (X)"));
+            Assert.That(floorButton.gameObject.activeSelf, Is.False);
+            playback.ToggleFloor();
+            Assert.That(renderer.sharedMaterial.name, Is.EqualTo("Oak Floor"));
+            Assert.That(floorLabel.text, Is.EqualTo("Oak  (X)"));
             Assert.That(viewpointLabel.text, Is.EqualTo("Third Person  (B)"));
             Assert.That(playback.IsPlaying, Is.True);
             Assert.That(eyes.position, Is.EqualTo(pose));
@@ -429,7 +408,14 @@ namespace DanceLearning.Tests
             Assert.That(camera.transform.rotation, Is.EqualTo(cameraRotation));
             Assert.That(collider.bounds, Is.EqualTo(originalBounds));
 
-            // 木目の状態でシーンを読み直し、市松模様で起動することを確認する。
+            // 停止して切り替えを再開し、シーンの初期値は市松模様のままであることを確認する。
+            ClickButton(playButton, camera);
+            Assert.That(playback.IsPlaying, Is.False);
+            Assert.That(floorButton.isActiveAndEnabled, Is.True);
+            yield return null;
+            Canvas.ForceUpdateCanvases();
+            ClickButton(floorButton, camera);
+            Assert.That(renderer.sharedMaterial, Is.SameAs(checker));
             ClickButton(floorButton, camera);
             Assert.That(renderer.sharedMaterial.name, Is.EqualTo("Oak Floor"));
             yield return SceneManager.LoadSceneAsync(scenePath);
@@ -469,7 +455,7 @@ namespace DanceLearning.Tests
 
             ClickButton(button, camera);
             Assert.That(playback.IsPlaying, Is.True);
-            Assert.That(button.gameObject.activeSelf, Is.False);
+            Assert.That(button.GetComponentInChildren<Text>().text, Is.EqualTo("Stop  (A)"));
 
             var deadline = Time.realtimeSinceStartup + 25;
             var moved = false;
@@ -508,9 +494,9 @@ namespace DanceLearning.Tests
             Assert.That(Quaternion.Angle(eyes.rotation, startRotation), Is.LessThan(0.1f));
         }
 
-        /// <summary>再生中に視点を切り替え、各視点の位置と回転が正しく切り替わることを確認する。</summary>
+        /// <summary>停止中の各視点と、再生中に選択済みの視点を保つことを確認する。</summary>
         [UnityTest]
-        public IEnumerator MainSwitchesViewpointDuringPlayback()
+        public IEnumerator MainSwitchesViewpointWhenStopped()
         {
             yield return SceneManager.LoadSceneAsync("Assets/DanceLearning/Scenes/Main.unity");
             var playback = Object.FindAnyObjectByType<DancePlayback>();
@@ -542,11 +528,13 @@ namespace DanceLearning.Tests
             ClickButton(viewpointButton, camera);
             Assert.That(label.text, Is.EqualTo("Mirror  (B)"));
             ClickButton(viewpointButton, camera);
+            ClickButton(viewpointButton, camera);
 
             ClickButton(playButton, camera);
             yield return null;
-            ClickButton(viewpointButton, camera);
             Assert.That(playback.IsPlaying, Is.True);
+            Assert.That(viewpointButton.gameObject.activeSelf, Is.False);
+            playback.ToggleViewpoint();
             Assert.That(label.text, Is.EqualTo("Third Person  (B)"));
             AssertThirdPersonPose(camera, eyes, playback.transform.forward, hmdRotation);
 
@@ -558,8 +546,13 @@ namespace DanceLearning.Tests
             AssertThirdPersonPose(camera, eyes, playback.transform.forward, hmdRotation);
 
             var eyesBeforeSwitch = eyes.position;
+            ClickButton(playButton, camera);
+            Assert.That(playback.IsPlaying, Is.False);
+            Assert.That(viewpointButton.isActiveAndEnabled, Is.True);
+            yield return null;
+            Canvas.ForceUpdateCanvases();
             ClickButton(viewpointButton, camera);
-            Assert.That(playback.IsPlaying, Is.True);
+            Assert.That(playback.IsPlaying, Is.False);
             Assert.That(label.text, Is.EqualTo("Mirror  (B)"));
             ClickButton(viewpointButton, camera);
             Assert.That(label.text, Is.EqualTo("First Person  (B)"));

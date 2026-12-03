@@ -11,6 +11,7 @@ using UnityEngine.Rendering.Universal;
 #endif
 
 [assembly: InternalsVisibleTo("DanceLearning.EditMode.Tests")]
+[assembly: InternalsVisibleTo("DanceLearning.PlayMode.Tests")]
 
 namespace DanceLearning
 {
@@ -23,6 +24,9 @@ namespace DanceLearning
         public const string CheckerFloorLabel = "Checker  (X)";
         private const string OakFloorLabel = "Oak  (X)";
         private const int CountLength = 8;
+        private const int NormalSpeedStep = 10;
+        private const int MinimumSpeedStep = 5;
+        private const float MinimumRangeLength = 0.1f;
 
         [SerializeField, Tooltip("Dance Playback 直下に配置した各アバターと、その収録クリップ")]
         private AvatarRecording[] recordings = System.Array.Empty<AvatarRecording>();
@@ -104,14 +108,17 @@ namespace DanceLearning
         }
 
         private float elapsed;
-        private float duration = -1;
+        private float duration;
+        private int speedStep = NormalSpeedStep;
+        private bool isSeeking;
+        private Vector2? playbackRange;
+        private float? pendingRangePoint;
         private AudioSource musicSource;
+        private PlaybackControls controls;
+        private PlaybackControllerInput controllerInput;
         private RectTransform beatCountPanel;
         private TextMeshProUGUI beatCountLabel;
         private int displayedCount;
-        private bool primaryButtonWasPressed;
-        private bool secondaryButtonWasPressed;
-        private bool floorButtonWasPressed;
         private MeshRenderer floorRenderer;
         private DanceStudioDimensions studioDimensions;
         private Material checkerFloorMaterial;
@@ -127,6 +134,13 @@ namespace DanceLearning
 #endif
 
         public bool IsPlaying { get; private set; }
+        internal float Duration => duration;
+        internal float Position => elapsed;
+        internal float Speed => speedStep / 10f;
+        internal Vector2? PlaybackRange => playbackRange;
+        internal float? PendingRangePoint => pendingRangePoint;
+        private float RangeStart => playbackRange?.x ?? 0f;
+        private float RangeEnd => playbackRange?.y ?? duration;
 
         /// <summary>共通の音源・床材・追従先の頭部を取得し、全体の再生時間を決める。</summary>
         private void Awake()
@@ -151,6 +165,10 @@ namespace DanceLearning
                 if (recording?.IsConfigured == true)
                     duration = Mathf.Max(duration, recording.Duration);
             }
+
+            // 保存済みのCanvasに操作を組み込み、XR入力とマウスで同じ再生状態を使う。
+            controls = PlaybackControls.Create(this, playButton, viewpointButton, floorButton);
+            controllerInput = new PlaybackControllerInput(this, controls, viewCamera.transform.parent);
         }
 
         /// <summary>開始姿勢を適用し、ボタン入力を待つ。</summary>
@@ -164,36 +182,168 @@ namespace DanceLearning
             Application.onBeforeRender += AlignBeforeRender;
             // 再生オブジェクトの向きから、三人称カメラを置く水平軸を固定する。
             thirdPersonHeading = Quaternion.Euler(0, transform.eulerAngles.y, 0) * Vector3.forward;
-            ApplyPose(0);
+            ApplyPose(elapsed);
             // 初回だけ、開始姿勢の頭の位置を基準に鏡像と鏡枠を作る。
             if (mirrorPlane == null)
                 CreateMirror();
             mirrorPlane.gameObject.SetActive(true);
             UpdateSourceVisibility();
-            playButton.gameObject.SetActive(true);
+            controllerInput.Enable();
+            controls.SetPlaybackState();
+            UpdateBeatCount();
             FollowAvatar();
         }
 
-        /// <summary>再生ボタンから呼び出し、モーションと楽曲を先頭から1回再生する。</summary>
+        /// <summary>画面の同じボタンと右手Aから再生と停止を切り替える。</summary>
+        public void TogglePlayback()
+        {
+            if (IsPlaying)
+                StopPlayback();
+            else
+                PlayFromStart();
+        }
+
+        /// <summary>設定区間の先頭からモーションと楽曲を再生する。</summary>
         public void PlayFromStart()
         {
-            // 再生中や無効化中の入力では、再生位置を変えない。
-            if (IsPlaying || !isActiveAndEnabled || duration < 0)
+            if (IsPlaying || !isActiveAndEnabled || duration <= 0f)
                 return;
 
-            elapsed = 0;
-            ApplyPose(elapsed);
-            // 楽曲未設定のシーンでも、モーションは再生する。
-            if (musicSource != null && musicSource.isActiveAndEnabled && musicSource.clip != null)
-                musicSource.Play();
+            isSeeking = false;
             IsPlaying = true;
-            playButton.gameObject.SetActive(false);
+            MoveTo(RangeStart);
+            controls.SetPlaybackState();
+        }
+
+        /// <summary>現在の姿勢と位置を保ち、楽曲を止めて停止中の操作を表示する。</summary>
+        private void StopPlayback()
+        {
+            StopTransport();
+            controls.SetPlaybackState();
             UpdateBeatCount();
+        }
+
+        /// <summary>Canvasの破棄順に依存せず、音源と再生状態を停止する。</summary>
+        private void StopTransport()
+        {
+            IsPlaying = false;
+            isSeeking = false;
+            if (musicSource != null)
+                musicSource.Stop();
+        }
+
+        /// <summary>整数の段階で速度を変更し、再生中の楽曲にも即時反映する。</summary>
+        internal void ChangeSpeed(int direction)
+        {
+            if (!isActiveAndEnabled)
+                return;
+            speedStep = Mathf.Clamp(speedStep + direction, MinimumSpeedStep, NormalSpeedStep);
+            if (musicSource != null)
+                musicSource.pitch = Speed;
+            controls.UpdateSpeed();
+        }
+
+        /// <summary>シークを開始する。操作中は時間の自動進行と音を止める。</summary>
+        internal bool BeginSeek(float fraction)
+        {
+            if (!isActiveAndEnabled || isSeeking || duration <= 0f)
+                return false;
+            isSeeking = true;
+            if (musicSource != null && musicSource.isPlaying)
+                musicSource.Pause();
+            SeekTo(fraction);
+            return true;
+        }
+
+        /// <summary>シークバーの位置を時刻に変換し、確定区間があればその内側に収める。</summary>
+        internal void SeekTo(float fraction)
+        {
+            if (isSeeking)
+                MoveTo(Mathf.Clamp(fraction * duration, RangeStart, RangeEnd));
+        }
+
+        /// <summary>操作を終え、再生中だった場合だけ新しい位置から楽曲とモーションを進める。</summary>
+        internal void EndSeek()
+        {
+            if (!isSeeking)
+                return;
+            isSeeking = false;
+            if (IsPlaying && elapsed >= RangeEnd)
+                StopPlayback();
+            else
+                SyncMusic();
+        }
+
+        /// <summary>2回の指定を時刻順に並べ、十分な長さの区間を確定する。</summary>
+        internal void MarkRangePoint(float fraction)
+        {
+            if (!isActiveAndEnabled || duration <= 0f)
+                return;
+
+            var time = Mathf.Clamp01(fraction) * duration;
+            if (!pendingRangePoint.HasValue)
+                pendingRangePoint = time;
+            else
+            {
+                var first = pendingRangePoint.Value;
+                // 間隔が短い場合は片端を保存したまま、次の指定を待つ。
+                if (Mathf.Abs(time - first) < MinimumRangeLength)
+                    return;
+                playbackRange = new Vector2(Mathf.Min(first, time), Mathf.Max(first, time));
+                pendingRangePoint = null;
+                if (IsPlaying && (elapsed < RangeStart || elapsed >= RangeEnd))
+                    MoveTo(RangeStart);
+            }
+
+            controls.UpdateTimeline();
+            controls.UpdateRangeControl();
+        }
+
+        /// <summary>停止中に確定区間と指定途中の端点を解除する。</summary>
+        internal void ClearRange()
+        {
+            if (IsPlaying || !isActiveAndEnabled)
+                return;
+            playbackRange = null;
+            pendingRangePoint = null;
+            controls.UpdateTimeline();
+            controls.UpdateRangeControl();
+        }
+
+        /// <summary>モーション・楽曲・カウント・シークバーを指定時刻に揃える。</summary>
+        private void MoveTo(float time)
+        {
+            elapsed = time;
+            ApplyPose(elapsed);
+            SyncMusic();
+            UpdateBeatCount();
+            controls.UpdateTimeline();
+        }
+
+        /// <summary>曲の範囲内でサンプル位置を合わせ、操作中や停止中には発音しない。</summary>
+        private void SyncMusic()
+        {
+            var clip = musicSource != null ? musicSource.clip : null;
+            if (clip == null || !musicSource.isActiveAndEnabled || clip.samples == 0)
+                return;
+
+            musicSource.pitch = Speed;
+            if (elapsed >= clip.length)
+            {
+                musicSource.Stop();
+                return;
+            }
+
+            if (IsPlaying && !isSeeking && !musicSource.isPlaying)
+                musicSource.Play();
+            musicSource.timeSamples = Mathf.Clamp((int)(elapsed * clip.frequency), 0, clip.samples - 1);
         }
 
         /// <summary>再生時刻を保ったまま視点を切り替え、ボタンに現在の視点を表示する。</summary>
         public void ToggleViewpoint()
         {
+            if (IsPlaying || !isActiveAndEnabled)
+                return;
             // 既存の一人称と三人称の後に鏡視点を追加し、次の入力で一人称に戻る。
             viewpoint = viewpoint switch
             {
@@ -214,6 +364,8 @@ namespace DanceLearning
         /// <summary>床のマテリアルだけを切り替え、現在の床の種類をボタンに表示する。</summary>
         public void ToggleFloor()
         {
+            if (IsPlaying || !isActiveAndEnabled)
+                return;
             // 市松模様のときは木目に切り替え、木目のときは市松模様に戻す。
             var useOak = floorRenderer.sharedMaterial == checkerFloorMaterial;
             floorRenderer.sharedMaterial = useOak ? oakFloorMaterial : checkerFloorMaterial;
@@ -223,44 +375,26 @@ namespace DanceLearning
             floorLabel.text = useOak ? OakFloorLabel : CheckerFloorLabel;
         }
 
-        /// <summary>PICO右手のAとBを再生と視点切り替えに、左手のXを床面切り替えに対応させる。</summary>
+        /// <summary>Editorの表示設定とXRコントローラー入力を更新する。</summary>
         private void Update()
         {
 #if UNITY_EDITOR
             UpdateEditorDisplay();
 #endif
-            var controller = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
-            HandleButton(controller, CommonUsages.primaryButton, playButton, ref primaryButtonWasPressed);
-            HandleButton(controller, CommonUsages.secondaryButton, viewpointButton, ref secondaryButtonWasPressed);
-            var leftController = InputDevices.GetDeviceAtXRNode(XRNode.LeftHand);
-            HandleButton(leftController, CommonUsages.primaryButton, floorButton, ref floorButtonWasPressed);
-        }
-
-        /// <summary>有効なボタンを押した瞬間だけクリックとして扱い、長押し時の連続操作を防ぐ。</summary>
-        private static void HandleButton(InputDevice controller, InputFeatureUsage<bool> usage, Button button,
-            ref bool wasPressed)
-        {
-            var pressed = controller.TryGetFeatureValue(usage, out var value) && value;
-            if (pressed && !wasPressed && button.isActiveAndEnabled && button.IsInteractable())
-                button.onClick.Invoke();
-            wasPressed = pressed;
+            controllerInput.Update();
         }
 
         /// <summary>共通の時刻で各アバターを更新し、基準アバターにカメラを追従させる。</summary>
         private void LateUpdate()
         {
-            if (IsPlaying)
+            if (IsPlaying && !isSeeking)
             {
-                elapsed = Mathf.Min(elapsed + Time.deltaTime, duration);
+                elapsed = Mathf.Min(elapsed + Time.deltaTime * Speed, RangeEnd);
                 ApplyPose(elapsed);
-                // 最長のクリップが終わった時点で楽曲も止め、次の再生を受け付ける。
-                if (elapsed >= duration)
-                {
-                    if (musicSource != null)
-                        musicSource.Stop();
-                    IsPlaying = false;
-                    playButton.gameObject.SetActive(true);
-                }
+                // 確定区間または収録全体の終了位置で、姿勢を保ったまま停止する。
+                if (elapsed >= RangeEnd)
+                    StopPlayback();
+                controls.UpdateTimeline();
             }
 
             UpdateBeatCount();
@@ -274,22 +408,21 @@ namespace DanceLearning
             return (elapsedBeats + Mathf.Clamp(startCount, 1, CountLength) - 1) % CountLength + 1;
         }
 
-        /// <summary>楽曲のサンプル位置から表示を更新し、音源が止まったら隠す。</summary>
+        /// <summary>共通の再生位置に対応するカウントを、停止中にも表示する。</summary>
         private void UpdateBeatCount()
         {
             var clip = musicSource != null ? musicSource.clip : null;
-            if (!IsPlaying || bpm <= 0f || float.IsNaN(bpm) || float.IsInfinity(bpm) ||
-                clip == null || !musicSource.isPlaying)
+            if (bpm <= 0f || float.IsNaN(bpm) || float.IsInfinity(bpm) || clip == null)
             {
                 HideBeatCount();
                 return;
             }
 
-            // 有効な設定で初めて再生したときに、床面切り替えボタンの下へ表示を追加する。
+            // BPMと楽曲が揃った時点で、操作パネル内に表示を追加する。
             if (beatCountPanel == null)
                 CreateBeatCountPanel();
 
-            var songSeconds = (double)musicSource.timeSamples / clip.frequency;
+            var songSeconds = Mathf.Min(elapsed, clip.length);
             var count = GetBeatCount(songSeconds, bpm, startCount);
             // 同じ拍の間は文字の更新を省く。
             if (count != displayedCount)
@@ -302,17 +435,15 @@ namespace DanceLearning
                 beatCountPanel.gameObject.SetActive(true);
         }
 
-        /// <summary>操作パネルと同じCanvasにカウントを作り、床面切り替えボタンの位置に追従させる。</summary>
+        /// <summary>他のボタンの表示状態に依存しないよう、Canvasの直下にカウントを配置する。</summary>
         private void CreateBeatCountPanel()
         {
             var panel = new GameObject("Beat Count", typeof(RectTransform));
             beatCountPanel = panel.GetComponent<RectTransform>();
-            beatCountPanel.SetParent(floorButton.transform, false);
-            // ボタンの下辺中央にパネルの上辺中央を揃え、間に8 Canvas単位の余白を取る。
-            beatCountPanel.anchorMin = beatCountPanel.anchorMax = new Vector2(0.5f, 0f);
-            beatCountPanel.pivot = new Vector2(0.5f, 1f);
-            beatCountPanel.anchoredPosition = new Vector2(0f, -8f);
-            beatCountPanel.sizeDelta = new Vector2(96f, 96f);
+            beatCountPanel.SetParent(controls.transform.parent, false);
+            beatCountPanel.anchorMin = beatCountPanel.anchorMax = new Vector2(0.5f, 0.5f);
+            beatCountPanel.anchoredPosition = new Vector2(218f, -185f);
+            beatCountPanel.sizeDelta = new Vector2(72f, 72f);
 
             var background = new GameObject("Background", typeof(RectTransform), typeof(Image));
             StretchToPanel(background.GetComponent<RectTransform>());
@@ -574,13 +705,15 @@ namespace DanceLearning
         private void OnDisable()
         {
             Application.onBeforeRender -= AlignBeforeRender;
-            if (musicSource != null)
-                musicSource.Stop();
+            controllerInput?.Disable();
+            StopTransport();
+            // シーンを切り替えると、カメラ側のCanvasが先に破棄されることがある。
+            if (controls != null)
+                controls.DisableInput();
 #if UNITY_EDITOR
             if (cameraData != null)
                 cameraData.allowXRRendering = xrRenderingEnabled;
 #endif
-            IsPlaying = false;
             HideBeatCount();
             if (mirrorPlane != null)
             {
@@ -589,9 +722,12 @@ namespace DanceLearning
             }
         }
 
-        /// <summary>床面切り替えボタンに追加した表示を、再生コンポーネントの破棄時に取り除く。</summary>
+        /// <summary>Canvasに生成した操作とカウントを、再生コンポーネントの破棄時に取り除く。</summary>
         private void OnDestroy()
         {
+            controllerInput?.Dispose();
+            if (controls != null)
+                Destroy(controls.gameObject);
             if (beatCountPanel != null)
                 Destroy(beatCountPanel.gameObject);
         }
