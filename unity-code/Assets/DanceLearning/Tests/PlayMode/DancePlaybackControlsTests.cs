@@ -188,6 +188,54 @@ namespace DanceLearning.Tests
             }
         }
 
+        /// <summary>照準線と先端が操作パネル・シーンの面・空間に対応し、追跡が途切れると隠れることを確認する。</summary>
+        [UnityTest]
+        public IEnumerator ControllerAimShowsBeamAndTipAtTheTarget()
+        {
+            yield return SceneManager.LoadSceneAsync("Assets/DanceLearning/Scenes/Main.unity");
+            var controls = GameObject.Find("Seek Bar").GetComponent<PlaybackControls>();
+            var track = (RectTransform)controls.transform.Find("Track");
+            var parent = new GameObject("Test Controller Aim");
+            using var visual = new ControllerAimVisual(parent.transform);
+            var beam = parent.GetComponentInChildren<LineRenderer>(true);
+            var tip = beam.transform.Find("Aim Tip").GetComponent<LineRenderer>();
+            var surface = new GameObject("Test Aim Surface", typeof(BoxCollider));
+            try
+            {
+                var target = TrackPoint(track, 0.4f);
+                var ray = new Ray(target - track.forward * 0.5f, track.forward);
+                visual.Show(ray, controls, track.right);
+                Assert.That(beam.gameObject.activeInHierarchy, Is.True);
+                Assert.That(tip.gameObject.activeInHierarchy, Is.True);
+                Assert.That(beam.sharedMaterial.shader.name, Is.EqualTo("Sprites/Default"));
+                Assert.That(Vector3.Distance(beam.GetPosition(0), ray.origin), Is.LessThan(0.001f));
+                Assert.That(Vector3.Distance(beam.GetPosition(1), target), Is.LessThan(0.01f));
+                Assert.That(Vector3.Distance((tip.GetPosition(0) + tip.GetPosition(1)) / 2f, target),
+                    Is.LessThan(0.01f));
+                var hoverColor = beam.startColor;
+
+                // スタジオの外側で別の面を指し、その面を外した場合は最大距離まで線が伸びる。
+                ray = new Ray(Vector3.up * 30f, Vector3.forward);
+                surface.transform.position = ray.GetPoint(2f);
+                Physics.SyncTransforms();
+                visual.Show(ray, controls, Vector3.right);
+                Assert.That(beam.startColor, Is.Not.EqualTo(hoverColor));
+                Assert.That(beam.GetPosition(1).z, Is.EqualTo(1.5f).Within(0.01f));
+                surface.SetActive(false);
+                visual.Show(ray, controls, Vector3.right);
+                Assert.That(beam.GetPosition(1).z, Is.EqualTo(ControllerAimVisual.MaximumDistance).Within(0.01f));
+
+                visual.Hide();
+                Assert.That(beam.gameObject.activeInHierarchy, Is.False);
+                Assert.That(tip.gameObject.activeInHierarchy, Is.False);
+            }
+            finally
+            {
+                Object.Destroy(surface);
+                Object.Destroy(parent);
+            }
+        }
+
         /// <summary>バーに向くレイを作り、取得した位置で端点を指定する。</summary>
         private static void MarkAimedPoint(PlaybackControls bar, RectTransform track, DancePlayback playback,
             float fraction)

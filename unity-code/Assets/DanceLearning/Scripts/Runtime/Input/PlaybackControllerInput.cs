@@ -12,7 +12,9 @@ namespace DanceLearning
     {
         private readonly DancePlayback playback;
         private readonly PlaybackControls controls;
+        private readonly Transform view;
         private readonly Transform trackingSpace;
+        private ControllerAimVisual aimVisual;
         // Starter Assetsと同じOpenXRの照準姿勢を取得し、実行環境に応じて機器の姿勢で補う。
         private readonly InputAction aimPosition = new("Playback Aim Position", InputActionType.Value,
             "<XRController>{RightHand}/pointerPosition", expectedControlType: "Vector3");
@@ -26,11 +28,12 @@ namespace DanceLearning
         private bool controllerDrag;
         private bool stickLatched;
 
-        internal PlaybackControllerInput(DancePlayback playback, PlaybackControls controls, Transform trackingSpace)
+        internal PlaybackControllerInput(DancePlayback playback, PlaybackControls controls, Transform view)
         {
             this.playback = playback;
             this.controls = controls;
-            this.trackingSpace = trackingSpace;
+            this.view = view;
+            trackingSpace = view.parent;
         }
 
         /// <summary>照準の入力を有効にする。</summary>
@@ -44,6 +47,7 @@ namespace DanceLearning
         internal void Disable()
         {
             controllerDrag = false;
+            aimVisual?.Hide();
             aimPosition.Disable();
             aimRotation.Disable();
         }
@@ -96,7 +100,6 @@ namespace DanceLearning
             var fraction = 0f;
             var hovering = false;
             var hasTrackPosition = hasRay && controls.TryGetAim(ray, controllerDrag, out fraction, out hovering);
-            controls.ShowAim(hovering, fraction);
             if (gripDown && hovering)
                 playback.MarkRangePoint(fraction);
 
@@ -106,6 +109,23 @@ namespace DanceLearning
                 controllerDrag = playback.BeginSeek(fraction);
             else if (triggerDown && hasRay)
                 controls.ClickAimedButton(ray);
+        }
+
+        /// <summary>カメラとXR Originの更新後に、操作と同じ照準レイで線と先端を描画する。</summary>
+        internal void RefreshAim()
+        {
+            var right = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
+            if (!TryGetRay(right, out var ray))
+            {
+                aimVisual?.Hide();
+                controls.ShowAim(false, 0f);
+                return;
+            }
+
+            aimVisual ??= new ControllerAimVisual(trackingSpace);
+            aimVisual.Show(ray, controls, view.right);
+            controls.TryGetAim(ray, false, out var fraction, out var hovering);
+            controls.ShowAim(hovering, fraction);
         }
 
         /// <summary>追跡空間の照準姿勢を、Canvasと同じワールド空間に変換する。</summary>
@@ -154,6 +174,7 @@ namespace DanceLearning
         {
             aimPosition.Dispose();
             aimRotation.Dispose();
+            aimVisual?.Dispose();
         }
     }
 }

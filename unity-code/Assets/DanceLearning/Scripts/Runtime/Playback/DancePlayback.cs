@@ -168,7 +168,7 @@ namespace DanceLearning
 
             // 保存済みのCanvasに操作を組み込み、XR入力とマウスで同じ再生状態を使う。
             controls = PlaybackControls.Create(this, playButton, viewpointButton, floorButton);
-            controllerInput = new PlaybackControllerInput(this, controls, viewCamera.transform.parent);
+            controllerInput = new PlaybackControllerInput(this, controls, viewCamera.transform);
         }
 
         /// <summary>開始姿勢を適用し、ボタン入力を待つ。</summary>
@@ -648,11 +648,12 @@ namespace DanceLearning
             }
         }
 
-        /// <summary>描画直前のHMD追跡更新後に、アバターに合わせてカメラの姿勢を調整する。</summary>
+        /// <summary>描画直前の追跡姿勢でカメラを合わせ、その座標で右手の照準を表示する。</summary>
         [BeforeRenderOrder(100)]
         private void AlignBeforeRender()
         {
             FollowAvatar();
+            controllerInput.RefreshAim();
         }
 
 #if UNITY_EDITOR

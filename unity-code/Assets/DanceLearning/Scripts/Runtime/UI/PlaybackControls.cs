@@ -152,21 +152,32 @@ namespace DanceLearning
                 SetMarker(aim, fraction);
         }
 
+        /// <summary>照準レイがシークバーか有効なボタンを指すとき、表示用にその交点を返す。</summary>
+        internal bool TryGetPanelHit(Ray ray, out Vector3 point)
+        {
+            return TryHitPlane(ray, bar, out point) &&
+                (bar.rect.Contains(bar.InverseTransformPoint(point)) || GetAimedButton(point) != null);
+        }
+
         /// <summary>トリガーで指した有効なボタンに、マウスと同じクリックを送る。</summary>
         internal void ClickAimedButton(Ray ray)
         {
-            if (!TryHitPlane(ray, bar, out var point))
-                return;
+            if (TryHitPlane(ray, bar, out var point))
+                GetAimedButton(point)?.onClick.Invoke();
+        }
+
+        /// <summary>平面上の交点が重なる操作を探し、非表示や無効のボタンは候補から外す。</summary>
+        private Button GetAimedButton(Vector3 point)
+        {
             foreach (var button in rayButtons)
             {
                 var rect = (RectTransform)button.transform;
                 if (button.isActiveAndEnabled && button.IsInteractable() &&
                     rect.rect.Contains(rect.InverseTransformPoint(point)))
-                {
-                    button.onClick.Invoke();
-                    return;
-                }
+                    return button;
             }
+
+            return null;
         }
 
         /// <summary>Gameビューの左クリックでドラッグを開始する。</summary>
